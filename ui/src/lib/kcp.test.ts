@@ -471,10 +471,10 @@ describe('DomainKey root key link', () => {
 });
 
 
-it('requests the configured flag and provider fields from every root type',async()=>{
+it('requests the provider fields from every root type',async()=>{
   await listRootKeys(client,'default');
   const request=lastRequest();
-  expect(request.query.match(/ configured }/g)).toHaveLength(6);
+  expect(request.query).not.toContain('configured');
   expect(request.query).toContain('auth { method accessKey { roleArn secretRef { name namespace } } }');
   expect(request.query).toContain('certAuth { authMountPath roleName }');
   expect(request.query).toContain('federatedIdentity { tenantId clientId }');

@@ -45,7 +45,7 @@ import '@ui5/webcomponents-icons/dist/nav-back.js';
 import '@ui5/webcomponents-icons/dist/navigation-right-arrow.js';
 import { registerIcon } from '@ui5/webcomponents-base/dist/asset-registries/Icons.js';
 
-import { ROOT_KEY_PROVIDERS, emptyRootKey, rootKeyConfig, rootKeyKind, type ConfigRow } from './lib/rootKeys';
+import { ROOT_KEY_PROVIDERS, rootKeyConfig, rootKeyKind, type ConfigRow } from './lib/rootKeys';
 import { L1KeyManagers } from './components/L1KeyManagers';
 import { useL1Permission } from './lib/l1Permission';
 import { copyText } from './lib/clipboard';
@@ -1598,8 +1598,7 @@ const App = () => {
   ]);
 
   const visibleRootKeys = useMemo(
-    () => rootKeys.filter((rk) => !emptyRootKey(rk))
-      .sort((a, b) => a.kind.localeCompare(b.kind) || a.metadata.name.localeCompare(b.metadata.name)),
+    () => [...rootKeys].sort((a, b) => a.kind.localeCompare(b.kind) || a.metadata.name.localeCompare(b.metadata.name)),
     [rootKeys]
   );
   const mintable = useMemo(() => mintableDomainKeys(domainKeys, serviceKeys), [domainKeys, serviceKeys]);
