@@ -808,3 +808,185 @@ ui5-button.locked-action {
 .status-positive { background: var(--sapSuccessBackground); color: var(--sapPositiveTextColor); --pill-dot: var(--sapPositiveElementColor); }
 .status-critical { background: var(--sapWarningBackground); color: var(--sapCriticalTextColor); --pill-dot: var(--sapCriticalElementColor); }
 .status-negative { background: var(--sapErrorBackground); color: var(--sapNegativeTextColor); --pill-dot: var(--sapNegativeElementColor); }
+
+ui5-dialog.rk-wizard { width: min(56rem, 94vw); }
+
+.rk-wizard-layout {
+  display: grid;
+  grid-template-columns: 13rem minmax(0, 1fr);
+  height: min(34rem, 68vh);
+  margin: -0.25rem 0;
+}
+
+.rk-steps {
+  margin: 0;
+  padding: 1rem 1rem 1rem 0;
+  list-style: none;
+  border-right: 1px solid var(--sapGroup_ContentBorderColor, #e5e5e5);
+}
+
+.rk-steps li {
+  position: relative;
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
+  padding-bottom: 1.25rem;
+}
+
+.rk-steps li:last-child { padding-bottom: 0; }
+
+.rk-steps li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 0.6875rem;
+  top: 1.5rem;
+  bottom: 0;
+  width: 2px;
+  background: var(--sapGroup_ContentBorderColor, #d9d9d9);
+}
+
+.rk-step-dot {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 2px solid var(--sapContent_LabelColor, #788fa6);
+  border-radius: 50%;
+  background: var(--sapGroup_ContentBackground, #fff);
+  font-size: 0.75rem;
+}
+
+.rk-step-dot ui5-icon { width: 0.75rem; height: 0.75rem; color: inherit; }
+
+.rk-step-current .rk-step-dot,
+.rk-step-done .rk-step-dot {
+  border-color: var(--sapButton_Emphasized_Background, #0070f2);
+  background: var(--sapButton_Emphasized_Background, #0070f2);
+  color: var(--sapButton_Emphasized_TextColor, #fff);
+}
+
+.rk-step-text { display: flex; flex-direction: column; min-width: 0; padding-top: 0.125rem; }
+.rk-step-current .rk-step-title { font-weight: 700; }
+
+.rk-step-hint {
+  overflow: hidden;
+  color: var(--sapContent_LabelColor, #556b82);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rk-step-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+  padding: 1rem 0.25rem 1rem 1.5rem;
+  overflow-y: auto;
+  font-size: var(--sapFontSize, 0.875rem);
+}
+
+.rk-step-count { display: none; color: var(--sapContent_LabelColor, #556b82); font-size: 0.75rem; }
+.rk-step-header h3 { margin: 0; font-size: 1.125rem; }
+.rk-step-header p { margin: 0.25rem 0 0; color: var(--sapContent_LabelColor, #556b82); }
+
+.rk-choices { display: grid; gap: 0.75rem; }
+.rk-choices-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.rk-choices-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+.rk-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+  padding: 0.875rem;
+  border: 1px solid var(--sapGroup_ContentBorderColor, #d9d9d9);
+  border-radius: 0.375rem;
+  background: var(--sapNeutralBackgroundColor, #f5f6f7);
+  color: var(--sapContent_LabelColor, #556b82);
+}
+
+.rk-choice-selected {
+  border-color: var(--sapSelectedColor, #0064d9);
+  background: var(--sapList_SelectionBackgroundColor, #ebf8ff);
+  color: var(--sapTextColor, #131e29);
+  cursor: pointer;
+}
+
+.rk-choice-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.5rem; }
+.rk-choice-top input { margin: 0; }
+
+.rk-choice-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.125rem;
+  height: 2.125rem;
+  border-radius: 0.5rem;
+  background: var(--sapGroup_ContentBackground, #fff);
+  box-shadow: 0 0 0 1px var(--sapGroup_ContentBorderColor, #d9d9d9);
+}
+
+.rk-choice-off .rk-choice-icon { filter: grayscale(1); opacity: 0.7; }
+.rk-choice:not(.rk-choice-off):not(.rk-choice-selected) {
+  background: var(--sapGroup_ContentBackground, #fff);
+  color: var(--sapTextColor, #131e29);
+  cursor: pointer;
+}
+.rk-choice-icon ui5-icon { width: 1.25rem; height: 1.25rem; color: var(--sapTextColor, #131e29); }
+.rk-choice-title { overflow: hidden; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.rk-choice-detail { font-size: 0.75rem; }
+.rk-choice-state { min-height: 1rem; margin-top: 0.25rem; font-size: 0.75rem; }
+
+.rk-fields { display: flex; flex-direction: column; gap: 0.75rem; }
+.rk-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: start; }
+
+.rk-card {
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid var(--sapGroup_ContentBorderColor, #d9d9d9);
+  border-radius: 0.375rem;
+}
+
+.rk-card h4 { margin: 0 0 0.5rem; font-size: 0.9375rem; }
+.rk-card ul { margin: 0; padding-left: 1.125rem; }
+.rk-card li + li { margin-top: 0.375rem; }
+.rk-card-group {
+  margin: 0.75rem 0 0.25rem;
+  color: var(--sapContent_LabelColor, #556b82);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.rk-card h4 + .rk-card-group { margin-top: 0; }
+.rk-optional {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  color: var(--sapContent_LabelColor, #556b82);
+  font-size: 0.75rem;
+}
+.rk-optional::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--sapGroup_ContentBorderColor, #e5e5e5);
+}
+
+.rk-review { display: grid; grid-template-columns: 10rem minmax(0, 1fr); gap: 0.5rem 1rem; margin: 0; }
+.rk-review dt { color: var(--sapContent_LabelColor, #556b82); }
+.rk-review dd { margin: 0; overflow-wrap: anywhere; }
+.rk-mono { font-family: var(--sapContent_MonospaceFontFamily); }
+
+@media (max-width: 40rem) {
+  .rk-wizard-layout { grid-template-columns: minmax(0, 1fr); }
+  .rk-steps { display: none; }
+  .rk-step-body { padding: 0.5rem 0; }
+  .rk-step-count { display: block; }
+  .rk-choices-3, .rk-choices-2, .rk-columns, .rk-review { grid-template-columns: minmax(0, 1fr); }
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RootKey } from '../types';
-import { emptyRootKey, rootKeyConfig, rootKeyKind } from './rootKeys';
+import { emptyRootKey, rootKeyConfig } from './rootKeys';
 
 const root = (configured: boolean | undefined, registered: boolean): RootKey => ({
   kind: 'AWSRootKey',
@@ -20,15 +20,6 @@ describe('emptyRootKey', () => {
     expect(emptyRootKey(root(true, false))).toBe(false);
     expect(emptyRootKey(root(undefined, false))).toBe(false);
     expect(emptyRootKey(root(false, true))).toBe(false);
-  });
-});
-
-describe('rootKeyKind', () => {
-  it('maps every offered provider to its kind', () => {
-    // when / then
-    expect(['AWS', 'Azure', 'OpenBao'].map((provider) => rootKeyKind(provider as 'AWS'))).toEqual([
-      'AWSRootKey', 'AzureRootKey', 'OpenBaoRootKey'
-    ]);
   });
 });
 
@@ -53,6 +44,46 @@ describe('rootKeyConfig', () => {
         'Access key',
         ['Auth method=AccessKey', 'Role ARN=arn:aws:iam::1:role/r (copy)', 'Credentials=Stored in Secret awsrootkey-r']
       ]
+    ]);
+  });
+
+  it('describes an AWS root key that signs in through an identity provider', () => {
+    // when
+    const groups = flat(of('AWSRootKey', {
+      region: 'eu-central-1',
+      keyUri: 'arn:aws:kms:eu-central-1:1:key/k',
+      auth: {
+        method: 'WebIdentity',
+        webIdentity: {
+          roleArn: 'arn:aws:iam::1:role/r',
+          tokenEndpoint: 'https://idp.example.test/token',
+          scope: 'api://openkcm/.default',
+          secretRef: { name: 'awsrootkey-r', namespace: 'default' }
+        }
+      }
+    }));
+
+    // then
+    expect(groups[1]).toEqual([
+      'Identity provider (OIDC)',
+      [
+        'Auth method=WebIdentity',
+        'Role ARN=arn:aws:iam::1:role/r (copy)',
+        'Token URL=https://idp.example.test/token (copy)',
+        'Scope=api://openkcm/.default',
+        'Credentials=Stored in Secret awsrootkey-r'
+      ]
+    ]);
+  });
+
+  it('marks a missing token URL of an identity provider root key', () => {
+    // when
+    const groups = flat(of('AWSRootKey', { auth: { method: 'WebIdentity', webIdentity: {} } }));
+
+    // then
+    expect(groups[1]).toEqual([
+      'Identity provider (OIDC)',
+      ['Auth method=WebIdentity', 'Role ARN=-', 'Token URL=-', 'Credentials=-']
     ]);
   });
 

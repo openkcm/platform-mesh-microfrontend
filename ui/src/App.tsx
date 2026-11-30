@@ -43,9 +43,12 @@ import '@ui5/webcomponents-icons/dist/broken-link.js';
 import '@ui5/webcomponents-icons/dist/slim-arrow-down.js';
 import '@ui5/webcomponents-icons/dist/nav-back.js';
 import '@ui5/webcomponents-icons/dist/navigation-right-arrow.js';
-import { registerIcon } from '@ui5/webcomponents-base/dist/asset-registries/Icons.js';
 
-import { ROOT_KEY_PROVIDERS, emptyRootKey, rootKeyConfig, rootKeyKind, type ConfigRow } from './lib/rootKeys';
+import { emptyRootKey, rootKeyConfig, type ConfigRow } from './lib/rootKeys';
+import { FormField, inputValue } from './components/FormField';
+import { ProviderIcon, providerIconName, providerVisual } from './components/ProviderIcon';
+import { RootKeyWizard, type AwsRootKeyValues } from './components/RootKeyWizard';
+import { NAME_HINT, RFC_1123 } from './lib/names';
 import { L1KeyManagers } from './components/L1KeyManagers';
 import { useL1Permission } from './lib/l1Permission';
 import { copyText } from './lib/clipboard';
@@ -59,10 +62,8 @@ import {
 import {
   conditionByType,
   createAWSRootKey,
-  createAzureRootKey,
   createDataEncryptionKey,
   createDomainKey,
-  createOpenBaoRootKey,
   createServiceKey,
   deleteDataEncryptionKey,
   deleteDomainKey,
@@ -86,8 +87,7 @@ import {
   linkDomainKeyRoot,
   unlinkDomainKeyRoot,
   type DesiredLifecycle,
-  type KcpClientOptions,
-  type RootKeyProvider
+  type KcpClientOptions
 } from './lib/kcp';
 import {
   domainKeyScope,
@@ -110,20 +110,11 @@ import {
 } from './lib/conditions';
 import type { DataEncryptionKey, DomainKey, DomainKeyScope, RootKey, ServiceKey, Tenant } from './types';
 
-const RFC_1123 = /^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/;
 const DIALOG_WIDTH = 'min(28rem, 80vw)';
-const ROOT_KEY_DIALOG_WIDTH = 'min(30rem, 80vw)';
 const ROOT_KEY_DETAILS_WIDTH = 'min(36rem, 85vw)';
-const ROOT_KEY_FORM_MIN_HEIGHT = '38.75rem';
 const CONFIRM_DIALOG_WIDTH = 'min(26rem, 80vw)';
-const NAME_HINT = 'Lowercase letters, digits and dashes.';
 const SYSTEM_KEY_HINT = 'To change a System key, select all namespaces.';
 const ROOT_KEY_DELETE_HINT = 'Only L1 Key Managers can delete Root Keys.';
-const EMPTY_OPENBAO_FIELDS = {
-  serverAddress: '', enginePath: '', keyName: '', certAuthMountPath: '', certAuthRoleName: ''
-};
-const EMPTY_AWS_FIELDS = { region: '', keyUri: '', roleArn: '', accessKeyId: '', secretAccessKey: '' };
-const EMPTY_AZURE_FIELDS = { vaultUrl: '', keyName: '', tenantId: '', clientId: '' };
 const COPY_FEEDBACK_MS = 1500;
 const ID_HEAD = 8;
 const ID_TAIL = 6;
@@ -185,9 +176,6 @@ const selectedValue = (
   e: { detail: { selectedOption: { dataset: DOMStringMap } | null } }
 ): string => e.detail.selectedOption?.dataset?.value ?? '';
 
-const inputValue = (e: { target: EventTarget | null }): string =>
-  String((e.target as unknown as HTMLInputElement | null)?.value ?? '');
-
 const rootKeyListId = (rk: RootKey): string =>
   `${rk.kind}/${rk.metadata.namespace ?? ''}/${rk.metadata.name}`;
 
@@ -217,64 +205,6 @@ const TierBadge = ({ tier }: { tier: Tier }) => (
   <span title={`${tier} · ${TIER_LABEL[tier]}`} className={`tier-badge tier-${tier.toLowerCase()}`}>
     {tier}
   </span>
-);
-
-const FormField = ({
-  id,
-  label,
-  required,
-  hint,
-  value,
-  onChange,
-  placeholder,
-  monospace,
-  password
-}: {
-  id?: string;
-  label: string;
-  required?: boolean;
-  hint?: string;
-  value: string;
-  onChange: (v: string) => void;
-  placeholder?: string;
-  monospace?: boolean;
-  password?: boolean;
-}) => (
-  <FlexBox direction={FlexBoxDirection.Column} style={{ gap: 2, minWidth: 0 }}>
-    <Label for={id} required={required}>
-      {label}
-    </Label>
-    <Input
-      id={id}
-      type={password ? 'Password' : undefined}
-      value={value}
-      placeholder={placeholder}
-      onInput={(e) => onChange(inputValue(e))}
-      style={monospace ? { fontFamily: 'var(--sapContent_MonospaceFontFamily)' } : undefined}
-    />
-    {hint && (
-      <span style={{ fontSize: '0.7rem', color: 'var(--sapContent_LabelColor)' }}>{hint}</span>
-    )}
-  </FlexBox>
-);
-
-const FieldGroup = ({ title, children }: { title: string; children: React.ReactNode }) => (
-  <FlexBox direction={FlexBoxDirection.Column} style={{ gap: '0.5rem' }}>
-    <span
-      style={{
-        fontSize: '0.7rem',
-        fontWeight: 700,
-        letterSpacing: '0.08em',
-        textTransform: 'uppercase',
-        color: 'var(--sapContent_LabelColor)'
-      }}
-    >
-      {title}
-    </span>
-    <FlexBox direction={FlexBoxDirection.Column} style={{ gap: '0.6rem' }}>
-      {children}
-    </FlexBox>
-  </FlexBox>
 );
 
 type BusyActionKind = 'delete' | 'lifecycle' | null;
@@ -794,117 +724,6 @@ const ServiceKeyCard = ({
         )}
       </div>
     </KeyCard>
-  );
-};
-
-/* ----------------------------- Provider icons ------------------------------ */
-
-// Per-provider icon: SVG path + brand color + label. Where the brand mark is
-// freely redistributable we pull from simple-icons; for trademarked marks
-// (AWS, Azure) we use a recognisable simplified shape in brand colours.
-type ProviderVisual = { path: string; color: string; label: string };
-
-const PROVIDER_VISUAL: Record<RootKey['kind'], ProviderVisual> = {
-  // AWS dropped from simple-icons in v9 - use a stylised cloud in the
-  // signature orange. Not the trademarked AWS logo.
-  AWSRootKey: {
-    label: 'AWS',
-    color: '#FF9900',
-    path:
-      'M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14a6 6 0 0 0 6 6h13a5 5 0 0 0 5-5c0-2.64-2.05-4.78-4.65-4.96z'
-  },
-  // Azure dropped from simple-icons - use a stylised triangle ("A" shape)
-  // in Azure blue.
-  AzureRootKey: {
-    label: 'Azure',
-    color: '#0078D4',
-    path:
-      'M13.05 4.24 6.56 18.05 2 18l5.09-8.76 5.96-5zm.72 1.62L17.5 22H7l6.77-16.14z'
-  },
-  // OpenBao - official mark via simple-icons.
-  OpenBaoRootKey: {
-    label: 'OpenBao',
-    color: '#336D5C',
-    path:
-      'M11.997 4.631a3 3 0 0 0-.309.02c-3.277.098-6.427 1.737-8.084 4.74a8.2 8.2 0 0 0-.99 3.117C.922 13.256 0 14.185 0 15.142c0 1.12 1.264 2.196 3.515 2.989 2.25.793 5.302 1.238 8.485 1.238s6.235-.445 8.485-1.238S24 16.263 24 15.14c0-.956-.922-1.885-2.614-2.633a8.2 8.2 0 0 0-.99-3.117c-1.657-3.003-4.807-4.642-8.084-4.74a3 3 0 0 0-.315-.02m.9 2.09.037.02c.354.198.687.488.737.547.317.38.74 1.09.74 1.473a.896.896 0 0 0 1.793 0 3.24 3.24 0 0 0-.322-1.39 7.2 7.2 0 0 1 2.945 2.886c.676 1.226.902 2.634.75 3.605-.077.486-.244.847-.419 1.046s-.32.278-.622.278H5.464c-.301 0-.447-.079-.622-.278-.175-.2-.342-.56-.419-1.046-.152-.97.074-2.38.75-3.605A7.2 7.2 0 0 1 8.118 7.37a3.24 3.24 0 0 0-.322 1.39.896.896 0 0 0 1.792 0c0-.382.424-1.093.741-1.473a3.7 3.7 0 0 1 .775-.567v2.04a.896.896 0 1 0 1.792 0zm2.141 3.523a1.38 1.38 0 0 0-1.138.61c-.21.309-.278.562.151.827.28.173.605.11.795.016.124-.06.17-.107.387-.007.439.203.695.193.948-.017.284-.236.236-.58.023-.83-.306-.359-.72-.591-1.166-.599m-6.797.017c-.445.007-.86.24-1.167.6-.213.25-.26.593.024.829.253.21.51.22.948.017.217-.1.263-.053.386.007.191.093.516.156.796-.016.429-.265.36-.519.15-.827a1.38 1.38 0 0 0-1.137-.61'
-  },
-  // Google Cloud - official mark via simple-icons.
-  GCPRootKey: {
-    label: 'GCP',
-    color: '#4285F4',
-    path:
-      'M12.19 2.38a9.344 9.344 0 0 0-9.234 6.893c.053-.02-.055.013 0 0-3.875 2.551-3.922 8.11-.247 10.941l.006-.007-.007.03a6.717 6.717 0 0 0 4.077 1.356h5.173l.03.002h5.192c1.6 0 3.153-.587 4.36-1.62 2.51-2.077 2.83-5.892.638-8.366l-.014-.014-.013-.013a6.064 6.064 0 0 0-1.243-1.012l-.039-.025c-.305-3.86-3.524-6.84-7.404-6.852A6.762 6.762 0 0 0 12.19 2.38m-.002 1.836a5.082 5.082 0 0 1 4.964 4.077l.402 2.05 1.61-1.311c.288-.235.69-.387 1.13-.387 1.085 0 1.954.86 1.954 1.928 0 .738-.414 1.365-1.02 1.685-.16.05-.328.092-.5.114l-2.483-2.482-1.297 1.297 3.539 3.54a3.6 3.6 0 0 1-1.823.493h-5.221l-.038-.001-.039.001H8.785a4.9 4.9 0 0 1-2.967-.992l-.21-.158L4 17.36c-1.794-1.853-1.625-4.95.39-6.58a4.4 4.4 0 0 1 .595-.393l.504-.275.143-.555a7.5 7.5 0 0 1 .824-1.99l1.243 1.242L9 7.512 7.448 5.96a7.5 7.5 0 0 1 4.74-1.745z'
-  },
-  // HashiCorp Vault - official mark via simple-icons.
-  VaultRootKey: {
-    label: 'Vault',
-    color: '#FFEC6E',
-    path:
-      'M7.41 0 0 12.02 7.5 24l1.16-1.838-6.32-10.142L8.5 1.846zm9.18 0-1.097 1.835 6.32 10.183-6.32 10.146L16.59 24 24 11.977zm-4.65 5.265-1.867.013L13.158 12l-3.085 6.738 1.866.012L15.042 12z'
-  },
-  // HSM has no provider-specific mark - a generic shield + chip glyph.
-  HSMRootKey: {
-    label: 'HSM',
-    color: '#6E6F71',
-    path:
-      'M12 1 3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-1.5 13H8v-1h2.5V9H8V8h2.5V6h1v2H14v1h-2.5v4H14v1h-2.5v2h-1v-2z'
-  }
-};
-
-const providerVisual = (kind: RootKey['kind']): ProviderVisual =>
-  PROVIDER_VISUAL[kind] ?? PROVIDER_VISUAL.OpenBaoRootKey;
-
-// Register each provider SVG as a ui5 custom icon so the standard Option
-// `icon` prop can render it in Select dropdowns.
-const PROVIDER_ICON_COLLECTION = 'openkcm-providers';
-const PROVIDER_ICON_VIEW_BOX = '0 0 24 24';
-const providerIconName = (kind: RootKey['kind']): string =>
-  `${PROVIDER_ICON_COLLECTION}/${kind.toLowerCase()}`;
-
-(Object.keys(PROVIDER_VISUAL) as Array<RootKey['kind']>).forEach((kind) => {
-  const v = PROVIDER_VISUAL[kind];
-  registerIcon(kind.toLowerCase(), {
-    pathData: v.path,
-    collection: PROVIDER_ICON_COLLECTION,
-    ltr: true,
-    viewBox: PROVIDER_ICON_VIEW_BOX
-  });
-});
-
-const PROVIDER_SIZE = { XS: 16, S: 20, M: 28 } as const;
-
-const ProviderIcon = ({
-  kind,
-  size = 'XS',
-  withBackground = true
-}: {
-  kind: RootKey['kind'];
-  size?: keyof typeof PROVIDER_SIZE;
-  withBackground?: boolean;
-}) => {
-  const v = providerVisual(kind);
-  const px = PROVIDER_SIZE[size];
-  const pad = withBackground ? Math.max(2, Math.floor(px * 0.18)) : 0;
-  const svgPx = px - pad * 2;
-  return (
-    <span
-      title={v.label}
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        width: px,
-        height: px,
-        padding: pad,
-        borderRadius: withBackground ? 4 : 0,
-        background: withBackground ? `${v.color}1A` : 'transparent',
-        flexShrink: 0
-      }}
-    >
-      <svg viewBox={PROVIDER_ICON_VIEW_BOX} width={svgPx} height={svgPx} aria-hidden focusable="false">
-        <path d={v.path} fill={v.color} />
-      </svg>
-    </span>
   );
 };
 
@@ -1437,11 +1256,6 @@ const App = () => {
 
   const [rkOpen, setRkOpen] = useState(false);
   const [rkBusy, setRkBusy] = useState(false);
-  const [rkProvider, setRkProvider] = useState<RootKeyProvider>('AWS');
-  const [rkName, setRkName] = useState('');
-  const [rkObFields, setRkObFields] = useState(EMPTY_OPENBAO_FIELDS);
-  const [rkAwsFields, setRkAwsFields] = useState(EMPTY_AWS_FIELDS);
-  const [rkAzureFields, setRkAzureFields] = useState(EMPTY_AZURE_FIELDS);
   const [rkDetails, setRkDetails] = useState<RootKey | null>(null);
 
   const [dkOpen, setDkOpen] = useState(false);
@@ -1682,74 +1496,30 @@ const App = () => {
 
   const openRkCreateDialog = () => {
     if (!canManageL1) return;
-    setRkProvider('AWS');
-    setRkName('');
-    setRkObFields(EMPTY_OPENBAO_FIELDS);
-    setRkAwsFields(EMPTY_AWS_FIELDS);
-    setRkAzureFields(EMPTY_AZURE_FIELDS);
     setRkOpen(true);
   };
 
-  const closeRkDialog = () => {
-    setRkOpen(false);
-    setRkAwsFields(EMPTY_AWS_FIELDS);
-  };
+  const closeRkDialog = () => setRkOpen(false);
 
-  const rkNameTaken = rootKeys.some((rk) => rk.kind === rootKeyKind(rkProvider) && rk.metadata.name === rkName);
-  const rkValid = useMemo(() => {
-    if (!RFC_1123.test(rkName)) return false;
-    if (rkProvider === 'OpenBao') {
-      const f = rkObFields;
-      return Boolean(f.serverAddress && f.enginePath && f.keyName && f.certAuthMountPath && f.certAuthRoleName);
-    }
-    if (rkProvider === 'AWS') {
-      const f = rkAwsFields;
-      return Boolean(f.region && f.keyUri && f.roleArn && f.accessKeyId && f.secretAccessKey);
-    }
-    const f = rkAzureFields;
-    return Boolean(f.vaultUrl && f.keyName && f.tenantId && f.clientId);
-  }, [rkName, rkProvider, rkObFields, rkAwsFields, rkAzureFields]);
-
-  const handleCreateRootKey = async () => {
-    if (!canManageL1 || !rkValid || rkNameTaken) return;
+  const handleCreateRootKey = async (input: AwsRootKeyValues): Promise<boolean> => {
+    if (!canManageL1) return false;
     if (!accountName) {
       setError('Cannot determine account name for tenantNameRef.');
-      return;
+      return false;
     }
     setRkBusy(true);
     try {
-      const target = { namespace: accountNamespace, name: rkName, tenantNameRef: accountName };
-      if (rkProvider === 'OpenBao') {
-        await createOpenBaoRootKey(accountClient, { ...target, ...rkObFields });
-      } else if (rkProvider === 'AWS') {
-        await createAWSRootKey(accountClient, {
-          ...target,
-          region: rkAwsFields.region.trim(),
-          keyUri: rkAwsFields.keyUri.trim(),
-          roleArn: rkAwsFields.roleArn.trim(),
-          accessKeyId: rkAwsFields.accessKeyId.trim(),
-          secretAccessKey: rkAwsFields.secretAccessKey.trim()
-        });
-      } else {
-        await createAzureRootKey(accountClient, {
-          ...target,
-          vaultUrl: rkAzureFields.vaultUrl,
-          keyName: rkAzureFields.keyName,
-          azureTenantId: rkAzureFields.tenantId,
-          clientId: rkAzureFields.clientId
-        });
-      }
-      if (accountClient.signal?.aborted) return;
+      await createAWSRootKey(accountClient, { ...input, namespace: accountNamespace, tenantNameRef: accountName });
+      if (accountClient.signal?.aborted) return false;
       setRkOpen(false);
-      setSuccess(`Root Key "${rkName}" added.`);
+      setSuccess(`Root Key "${input.name}" added.`);
       await reload();
+      return true;
     } catch (err) {
-      if (accountClient.signal?.aborted) return;
-      setError(`Add Root Key failed: ${(err as Error).message}`);
+      if (!accountClient.signal?.aborted) setError(`Add Root Key failed: ${(err as Error).message}`);
+      return false;
     } finally {
-      setRkAwsFields((f) => ({ ...f, accessKeyId: '', secretAccessKey: '' }));
-      if (accountClient.signal?.aborted) return;
-      setRkBusy(false);
+      if (!accountClient.signal?.aborted) setRkBusy(false);
     }
   };
 
@@ -2364,203 +2134,14 @@ const App = () => {
       </Toast>
 
       {/* Root Key dialog */}
-      <Dialog
-        open={rkOpen && canManageL1}
-        headerText="Add Root Key"
-        onClose={closeRkDialog}
-        footer={
-          <Bar
-            design="Footer"
-            endContent={
-              <>
-                <Button design="Transparent" onClick={closeRkDialog}>
-                  Cancel
-                </Button>
-                <Button
-                  design="Emphasized"
-                  disabled={rkBusy || !rkValid || rkNameTaken}
-                  onClick={handleCreateRootKey}
-                >
-                  {rkBusy ? 'Adding…' : 'Add'}
-                </Button>
-              </>
-            }
-          />
-        }
-      >
-        <FlexBox
-          direction={FlexBoxDirection.Column}
-          style={{
-            gap: '1rem',
-            width: ROOT_KEY_DIALOG_WIDTH,
-            minHeight: ROOT_KEY_FORM_MIN_HEIGHT,
-            padding: '0.5rem 0'
-          }}
-        >
-          <FieldGroup title="Provider & Name">
-            <FlexBox direction={FlexBoxDirection.Column} style={{ gap: 2 }}>
-              <Label required>Provider</Label>
-              <SegmentedButton
-                onSelectionChange={(e) => {
-                  const value = (e.detail.selectedItems[0] as HTMLElement | undefined)?.dataset.value;
-                  const entry = ROOT_KEY_PROVIDERS.find((item) => item.provider === value);
-                  if (entry) setRkProvider(entry.provider);
-                }}
-              >
-                {ROOT_KEY_PROVIDERS.map(({ provider }) => (
-                  <SegmentedButtonItem key={provider} data-value={provider} selected={rkProvider === provider}>
-                    {provider}
-                  </SegmentedButtonItem>
-                ))}
-              </SegmentedButton>
-            </FlexBox>
-            <FormField
-              id="rk-name"
-              label="Name"
-              required
-              hint={rkNameTaken ? 'This name is taken.' : NAME_HINT}
-              placeholder="eu-central-prod"
-              value={rkName}
-              onChange={setRkName}
-            />
-          </FieldGroup>
-
-          {rkProvider === 'OpenBao' && (
-            <>
-              <FieldGroup title="Transit Engine">
-                <FormField
-                  label="Server address"
-                  required
-                  placeholder="https://openbao.example.com:8200"
-                  value={rkObFields.serverAddress}
-                  onChange={(v) => setRkObFields({ ...rkObFields, serverAddress: v })}
-                />
-                <FormField
-                  label="Engine path"
-                  required
-                  hint="The mount path of the Transit secrets engine."
-                  placeholder="transit"
-                  value={rkObFields.enginePath}
-                  onChange={(v) => setRkObFields({ ...rkObFields, enginePath: v })}
-                />
-                <FormField
-                  label="Key name"
-                  required
-                  hint="Existing Transit key name to wrap with."
-                  placeholder="openkcm-l1-root"
-                  value={rkObFields.keyName}
-                  onChange={(v) => setRkObFields({ ...rkObFields, keyName: v })}
-                />
-              </FieldGroup>
-              <FieldGroup title="mTLS Cert Auth">
-                <FormField
-                  label="Auth mount path"
-                  required
-                  placeholder="cert"
-                  value={rkObFields.certAuthMountPath}
-                  onChange={(v) => setRkObFields({ ...rkObFields, certAuthMountPath: v })}
-                />
-                <FormField
-                  label="Role name"
-                  required
-                  placeholder="openkcm-tenant-role"
-                  value={rkObFields.certAuthRoleName}
-                  onChange={(v) => setRkObFields({ ...rkObFields, certAuthRoleName: v })}
-                />
-              </FieldGroup>
-            </>
-          )}
-
-          {rkProvider === 'AWS' && (
-            <>
-              <FieldGroup title="KMS">
-                <FormField
-                  label="Region"
-                  required
-                  placeholder="eu-central-1"
-                  value={rkAwsFields.region}
-                  onChange={(v) => setRkAwsFields({ ...rkAwsFields, region: v })}
-                />
-                <FormField
-                  label="Key URI"
-                  required
-                  hint="ARN of the KMS key."
-                  monospace
-                  placeholder="arn:aws:kms:eu-central-1:123456789012:key/mrk-..."
-                  value={rkAwsFields.keyUri}
-                  onChange={(v) => setRkAwsFields({ ...rkAwsFields, keyUri: v })}
-                />
-              </FieldGroup>
-              <FieldGroup title="Access key">
-                <FormField
-                  label="Role ARN"
-                  required
-                  hint="The IAM role the access key's user assumes to reach the KMS key."
-                  monospace
-                  placeholder="arn:aws:iam::123456789012:role/..."
-                  value={rkAwsFields.roleArn}
-                  onChange={(v) => setRkAwsFields({ ...rkAwsFields, roleArn: v })}
-                />
-                <FormField
-                  label="Access key ID"
-                  required
-                  monospace
-                  placeholder="AKIA..."
-                  value={rkAwsFields.accessKeyId}
-                  onChange={(v) => setRkAwsFields({ ...rkAwsFields, accessKeyId: v })}
-                />
-                <FormField
-                  label="Secret access key"
-                  required
-                  password
-                  hint="Kept in a Secret named awsrootkey-<root key name> in this namespace, not in the root key. It is not shown again."
-                  value={rkAwsFields.secretAccessKey}
-                  onChange={(v) => setRkAwsFields({ ...rkAwsFields, secretAccessKey: v })}
-                />
-              </FieldGroup>
-            </>
-          )}
-
-          {rkProvider === 'Azure' && (
-            <>
-              <FieldGroup title="Key Vault">
-                <FormField
-                  label="Vault URL"
-                  required
-                  placeholder="https://my-vault.vault.azure.net/"
-                  value={rkAzureFields.vaultUrl}
-                  onChange={(v) => setRkAzureFields({ ...rkAzureFields, vaultUrl: v })}
-                />
-                <FormField
-                  label="Key name"
-                  required
-                  placeholder="openkcm-l1-root"
-                  value={rkAzureFields.keyName}
-                  onChange={(v) => setRkAzureFields({ ...rkAzureFields, keyName: v })}
-                />
-              </FieldGroup>
-              <FieldGroup title="Federated Identity">
-                <FormField
-                  label="Azure tenant ID"
-                  required
-                  monospace
-                  placeholder="00000000-0000-0000-0000-000000000000"
-                  value={rkAzureFields.tenantId}
-                  onChange={(v) => setRkAzureFields({ ...rkAzureFields, tenantId: v })}
-                />
-                <FormField
-                  label="Client ID"
-                  required
-                  monospace
-                  placeholder="00000000-0000-0000-0000-000000000000"
-                  value={rkAzureFields.clientId}
-                  onChange={(v) => setRkAzureFields({ ...rkAzureFields, clientId: v })}
-                />
-              </FieldGroup>
-            </>
-          )}
-        </FlexBox>
-      </Dialog>
+      {rkOpen && canManageL1 && (
+        <RootKeyWizard
+          busy={rkBusy}
+          takenNames={rootKeys.filter((rk) => rk.kind === 'AWSRootKey').map((rk) => rk.metadata.name)}
+          onCancel={closeRkDialog}
+          onCreate={handleCreateRootKey}
+        />
+      )}
 
       {/* Domain Key dialog */}
       <Dialog

@@ -387,57 +387,17 @@ export const deleteServiceKey = async (
   });
 };
 
-export type RootKeyProvider = 'AWS' | 'Azure' | 'OpenBao';
-
-export interface CreateOpenBaoRootKeyInput {
-  namespace: string;
-  name: string;
-  tenantNameRef: string;
-  serverAddress: string;
-  enginePath: string;
-  keyName: string;
-  certAuthMountPath: string;
-  certAuthRoleName: string;
-}
-
-const CREATE_OPENBAOROOTKEY_MUTATION = `
-  mutation CreateOpenBaoRootKey($ns: String!, $object: ${openKcmInputType('OpenBaoRootKey')}!) {
-    operations_openkcm_io {
-      v1alpha1 {
-        createOpenBaoRootKey(namespace: $ns, object: $object) {
-          metadata { name namespace }
-        }
-      }
-    }
-  }
-`;
-
-export const createOpenBaoRootKey = async (
-  opts: KcpClientOptions,
-  input: CreateOpenBaoRootKeyInput
-): Promise<void> => {
-  if (fixturesEnabled()) {
-    await new Promise((r) => setTimeout(r, 350));
-    return;
-  }
-  const object = {
-    metadata: { name: input.name, namespace: input.namespace },
-    spec: {
-      tenantNameRef: input.tenantNameRef,
-      serverAddress: input.serverAddress,
-      enginePath: input.enginePath,
-      keyName: input.keyName,
-      certAuth: {
-        authMountPath: input.certAuthMountPath,
-        roleName: input.certAuthRoleName
-      }
-    }
-  };
-  await graphqlFetch(opts, {
-    query: CREATE_OPENBAOROOTKEY_MUTATION,
-    variables: { ns: input.namespace, object }
-  });
-};
+export type AWSRootKeyAuth =
+  | { method: 'AccessKey'; roleArn: string; accessKeyId: string; secretAccessKey: string }
+  | {
+      method: 'WebIdentity';
+      roleArn: string;
+      tokenEndpoint: string;
+      clientId: string;
+      clientSecret: string;
+      scope?: string;
+      audience?: string;
+    };
 
 export interface CreateAWSRootKeyInput {
   namespace: string;
@@ -445,9 +405,7 @@ export interface CreateAWSRootKeyInput {
   tenantNameRef: string;
   region: string;
   keyUri: string;
-  roleArn: string;
-  accessKeyId: string;
-  secretAccessKey: string;
+  auth: AWSRootKeyAuth;
 }
 
 export const AWS_CREDENTIALS_SECRET_PREFIX = 'awsrootkey-';
@@ -485,6 +443,27 @@ interface CreateAWSRootKeyResponse {
 const redact = (message: string, ...secrets: string[]): string =>
   secrets.filter(Boolean).reduce((text, secret) => text.split(secret).join('***'), message);
 
+const awsAuthSpec = (auth: AWSRootKeyAuth, secretRef: { name: string; namespace: string }) => {
+  if (auth.method === 'AccessKey') {
+    return { method: auth.method, accessKey: { roleArn: auth.roleArn, secretRef } };
+  }
+  return {
+    method: auth.method,
+    webIdentity: {
+      roleArn: auth.roleArn,
+      tokenEndpoint: auth.tokenEndpoint,
+      ...(auth.scope ? { scope: auth.scope } : {}),
+      ...(auth.audience ? { audience: auth.audience } : {}),
+      secretRef
+    }
+  };
+};
+
+const awsAuthSecret = (auth: AWSRootKeyAuth): Record<string, string> =>
+  auth.method === 'AccessKey'
+    ? { accessKeyId: auth.accessKeyId, secretAccessKey: auth.secretAccessKey }
+    : { clientId: auth.clientId, clientSecret: auth.clientSecret };
+
 export const createAWSRootKey = async (
   opts: KcpClientOptions,
   input: CreateAWSRootKeyInput
@@ -500,15 +479,10 @@ export const createAWSRootKey = async (
       tenantNameRef: input.tenantNameRef,
       region: input.region,
       keyUri: input.keyUri,
-      auth: {
-        method: 'AccessKey',
-        accessKey: {
-          roleArn: input.roleArn,
-          secretRef: { name: secretName, namespace: input.namespace }
-        }
-      }
+      auth: awsAuthSpec(input.auth, { name: secretName, namespace: input.namespace })
     }
   };
+  const credentials = awsAuthSecret(input.auth);
   const created = await graphqlFetch<CreateAWSRootKeyResponse>(opts, {
     query: CREATE_AWSROOTKEY_MUTATION,
     variables: { ns: input.namespace, object }
@@ -530,7 +504,7 @@ export const createAWSRootKey = async (
             ]
           },
           type: 'Opaque',
-          stringData: { accessKeyId: input.accessKeyId, secretAccessKey: input.secretAccessKey }
+          stringData: credentials
         }
       }
     });
@@ -543,57 +517,9 @@ export const createAWSRootKey = async (
     }
     throw new Error(
       `The credentials Secret "${secretName}" could not be created: ` +
-        `${redact((err as Error).message, input.accessKeyId, input.secretAccessKey)}. ${rollback}`
+        `${redact((err as Error).message, ...Object.values(credentials))}. ${rollback}`
     );
   }
-};
-
-export interface CreateAzureRootKeyInput {
-  namespace: string;
-  name: string;
-  tenantNameRef: string;
-  vaultUrl: string;
-  keyName: string;
-  azureTenantId: string;
-  clientId: string;
-}
-
-const CREATE_AZUREROOTKEY_MUTATION = `
-  mutation CreateAzureRootKey($ns: String!, $object: ${openKcmInputType('AzureRootKey')}!) {
-    operations_openkcm_io {
-      v1alpha1 {
-        createAzureRootKey(namespace: $ns, object: $object) {
-          metadata { name namespace }
-        }
-      }
-    }
-  }
-`;
-
-export const createAzureRootKey = async (
-  opts: KcpClientOptions,
-  input: CreateAzureRootKeyInput
-): Promise<void> => {
-  if (fixturesEnabled()) {
-    await new Promise((r) => setTimeout(r, 350));
-    return;
-  }
-  const object = {
-    metadata: { name: input.name, namespace: input.namespace },
-    spec: {
-      tenantNameRef: input.tenantNameRef,
-      vaultUrl: input.vaultUrl,
-      keyName: input.keyName,
-      federatedIdentity: {
-        tenantId: input.azureTenantId,
-        clientId: input.clientId
-      }
-    }
-  };
-  await graphqlFetch(opts, {
-    query: CREATE_AZUREROOTKEY_MUTATION,
-    variables: { ns: input.namespace, object }
-  });
 };
 
 export interface RootKeyRef {
@@ -721,11 +647,16 @@ const rootKeyItems = (spec: string, withIdentity = true) => `
             }
           }`;
 
+const AWS_ROOT_KEY_FIELDS =
+  'tenantNameRef region keyUri endpointUrl lifecycle auth { method ' +
+  'accessKey { roleArn secretRef { name namespace } } ' +
+  'webIdentity { roleArn tokenEndpoint scope audience secretRef { name namespace } } }';
+
 const ROOTKEY_QUERY = `
   query RootKeys($ns: String!) {
     operations_openkcm_io {
       v1alpha1 {
-        AWSRootKeys(namespace: $ns) {${rootKeyItems('tenantNameRef region keyUri endpointUrl lifecycle auth { method accessKey { roleArn secretRef { name namespace } } }')}
+        AWSRootKeys(namespace: $ns) {${rootKeyItems(AWS_ROOT_KEY_FIELDS)}
         }
         AzureRootKeys(namespace: $ns) {${rootKeyItems('tenantNameRef vaultUrl keyName keyVersion lifecycle federatedIdentity { tenantId clientId }')}
         }
