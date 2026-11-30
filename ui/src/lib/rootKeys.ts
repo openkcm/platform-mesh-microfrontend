@@ -10,9 +10,6 @@ export const ROOT_KEY_PROVIDERS: { provider: RootKeyProvider; kind: RootKey['kin
 export const rootKeyKind = (provider: RootKeyProvider): RootKey['kind'] =>
   ROOT_KEY_PROVIDERS.find((entry) => entry.provider === provider)?.kind ?? 'AWSRootKey';
 
-export const emptyRootKey = (root: RootKey): boolean =>
-  root.spec.configured === false && !root.status?.cryptoState;
-
 export type ConfigRow = { label: string; value: string; copy?: boolean };
 export type ConfigGroup = { title: string; rows: ConfigRow[] };
 
