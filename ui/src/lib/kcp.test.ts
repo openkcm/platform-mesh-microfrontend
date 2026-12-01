@@ -3,10 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   listRootKeys,
   createAWSRootKey,
-  createAzureRootKey,
   createDataEncryptionKey,
   createDomainKey,
-  createOpenBaoRootKey,
   createServiceKey,
   deleteAWSRootKey,
   deleteAzureRootKey,
@@ -100,9 +98,19 @@ describe('createAWSRootKey', () => {
     tenantNameRef: 'test-account',
     region: 'eu-central-1',
     keyUri: 'arn:aws:kms:eu-central-1:123456789012:key/test',
+    auth: {
+      method: 'AccessKey' as const,
+      roleArn: 'arn:aws:iam::123456789012:role/test',
+      accessKeyId: 'AKIATESTKEYID',
+      secretAccessKey: 's3cr3t-value'
+    }
+  };
+  const webIdentity = {
+    method: 'WebIdentity' as const,
     roleArn: 'arn:aws:iam::123456789012:role/test',
-    accessKeyId: 'AKIATESTKEYID',
-    secretAccessKey: 's3cr3t-value'
+    tokenEndpoint: 'https://idp.example.test/oauth2/token',
+    clientId: 'openkcm-client',
+    clientSecret: 'client-s3cr3t'
   };
   const json = (data: unknown) => new Response(JSON.stringify(data), { status: 200 });
   const bodyOf = (call: number) => JSON.parse(String(fetchMock.mock.calls[call]?.[1]?.body));
@@ -125,11 +133,11 @@ describe('createAWSRootKey', () => {
       keyUri: input.keyUri,
       auth: {
         method: 'AccessKey',
-        accessKey: { roleArn: input.roleArn, secretRef: { name: 'awsrootkey-aws-root', namespace: 'default' } }
+        accessKey: { roleArn: input.auth.roleArn, secretRef: { name: 'awsrootkey-aws-root', namespace: 'default' } }
       }
     });
-    expect(JSON.stringify(first)).not.toContain(input.secretAccessKey);
-    expect(JSON.stringify(first)).not.toContain(input.accessKeyId);
+    expect(JSON.stringify(first)).not.toContain(input.auth.secretAccessKey);
+    expect(JSON.stringify(first)).not.toContain(input.auth.accessKeyId);
 
     const second = bodyOf(1);
     expect(objectInputType(second.query)).toBe('V1Secret_Input!');
@@ -144,14 +152,41 @@ describe('createAWSRootKey', () => {
         ]
       },
       type: 'Opaque',
-      stringData: { accessKeyId: input.accessKeyId, secretAccessKey: input.secretAccessKey }
+      stringData: { accessKeyId: input.auth.accessKeyId, secretAccessKey: input.auth.secretAccessKey }
+    });
+  });
+
+  it('writes a web identity root key with the client credentials only in its Secret', async () => {
+    // given
+    fetchMock
+      .mockResolvedValueOnce(created.clone())
+      .mockResolvedValueOnce(json({ data: { v1: { createSecret: { metadata: { name: 'awsrootkey-aws-root' } } } } }));
+
+    // when
+    await createAWSRootKey(client, { ...input, auth: { ...webIdentity, scope: 'api://openkcm/.default' } });
+
+    // then
+    const first = bodyOf(0);
+    expect(first.variables.object.spec.auth).toEqual({
+      method: 'WebIdentity',
+      webIdentity: {
+        roleArn: webIdentity.roleArn,
+        tokenEndpoint: webIdentity.tokenEndpoint,
+        scope: 'api://openkcm/.default',
+        secretRef: { name: 'awsrootkey-aws-root', namespace: 'default' }
+      }
+    });
+    expect(JSON.stringify(first)).not.toContain(webIdentity.clientSecret);
+    expect(bodyOf(1).variables.object.stringData).toEqual({
+      clientId: webIdentity.clientId,
+      clientSecret: webIdentity.clientSecret
     });
   });
 
   it('removes the root key again when its Secret cannot be created, and does not leak the credentials', async () => {
     fetchMock
       .mockResolvedValueOnce(created.clone())
-      .mockResolvedValueOnce(json({ errors: [{ message: `invalid value ${input.secretAccessKey}` }] }))
+      .mockResolvedValueOnce(json({ errors: [{ message: `invalid value ${input.auth.secretAccessKey}` }] }))
       .mockResolvedValueOnce(json({ data: { operations_openkcm_io: { v1alpha1: { deleteAWSRootKey: true } } } }));
 
     const error = (await createAWSRootKey(client, input).catch((e: Error) => e)) as Error;
@@ -159,10 +194,25 @@ describe('createAWSRootKey', () => {
     expect(error).toBeInstanceOf(Error);
     expect(error.message).toContain('awsrootkey-aws-root');
     expect(error.message).toContain('removed again');
-    expect(error.message).not.toContain(input.secretAccessKey);
+    expect(error.message).not.toContain(input.auth.secretAccessKey);
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(bodyOf(2).query).toContain('deleteAWSRootKey');
     expect(bodyOf(2).variables).toEqual({ ns: 'default', name: 'aws-root' });
+  });
+
+  it('does not leak the client secret when the Secret of a web identity root key cannot be created', async () => {
+    // given
+    fetchMock
+      .mockResolvedValueOnce(created.clone())
+      .mockResolvedValueOnce(json({ errors: [{ message: `invalid value ${webIdentity.clientSecret}` }] }))
+      .mockResolvedValueOnce(json({ data: { operations_openkcm_io: { v1alpha1: { deleteAWSRootKey: true } } } }));
+
+    // when
+    const error = (await createAWSRootKey(client, { ...input, auth: webIdentity }).catch((e: Error) => e)) as Error;
+
+    // then
+    expect(error.message).toContain('removed again');
+    expect(error.message).not.toContain(webIdentity.clientSecret);
   });
 });
 
@@ -181,35 +231,6 @@ describe('OpenKCM GraphQL mutation schema contract', () => {
           name: 'service-key',
           tenantNameRef: 'test-account',
           domainKeyName: 'domain-key'
-        })
-    },
-    {
-      operation: 'createOpenBaoRootKey',
-      inputType: 'OperationsOpenkcmIoV1alpha1OpenBaoRootKey_Input!',
-      invoke: () =>
-        createOpenBaoRootKey(client, {
-          namespace: 'default',
-          name: 'openbao-root',
-          tenantNameRef: 'test-account',
-          serverAddress: 'https://openbao.example.test',
-          enginePath: 'transit',
-          keyName: 'root-key',
-          certAuthMountPath: 'cert',
-          certAuthRoleName: 'openkcm'
-        })
-    },
-    {
-      operation: 'createAzureRootKey',
-      inputType: 'OperationsOpenkcmIoV1alpha1AzureRootKey_Input!',
-      invoke: () =>
-        createAzureRootKey(client, {
-          namespace: 'default',
-          name: 'azure-root',
-          tenantNameRef: 'test-account',
-          vaultUrl: 'https://vault.example.test',
-          keyName: 'root-key',
-          azureTenantId: 'tenant-id',
-          clientId: 'client-id'
         })
     },
     {
@@ -475,7 +496,8 @@ it('requests the provider fields from every root type',async()=>{
   await listRootKeys(client,'default');
   const request=lastRequest();
   expect(request.query).not.toContain('configured');
-  expect(request.query).toContain('auth { method accessKey { roleArn secretRef { name namespace } } }');
+  expect(request.query).toContain('auth { method accessKey { roleArn secretRef { name namespace } } ' +
+    'webIdentity { roleArn tokenEndpoint scope audience secretRef { name namespace } } }');
   expect(request.query).toContain('certAuth { authMountPath roleName }');
   expect(request.query).toContain('federatedIdentity { tenantId clientId }');
 });

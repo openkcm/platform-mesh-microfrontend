@@ -1,14 +1,4 @@
 import type { RootKey } from '../types';
-import type { RootKeyProvider } from './kcp';
-
-export const ROOT_KEY_PROVIDERS: { provider: RootKeyProvider; kind: RootKey['kind'] }[] = [
-  { provider: 'AWS', kind: 'AWSRootKey' },
-  { provider: 'Azure', kind: 'AzureRootKey' },
-  { provider: 'OpenBao', kind: 'OpenBaoRootKey' }
-];
-
-export const rootKeyKind = (provider: RootKeyProvider): RootKey['kind'] =>
-  ROOT_KEY_PROVIDERS.find((entry) => entry.provider === provider)?.kind ?? 'AWSRootKey';
 
 export type ConfigRow = { label: string; value: string; copy?: boolean };
 export type ConfigGroup = { title: string; rows: ConfigRow[] };
@@ -24,11 +14,40 @@ const required = (label: string, value: unknown, copy = false): ConfigRow => {
 const optional = (label: string, value: unknown, copy = false): ConfigRow[] =>
   text(value) ? [required(label, value, copy)] : [];
 
+const credentialsRow = (secretRef: { name?: unknown } | undefined): ConfigRow => {
+  const secret = text(secretRef?.name);
+  return { label: 'Credentials', value: secret ? `Stored in Secret ${secret}` : '-' };
+};
+
+const awsAuthConfig = (auth: Record<string, any> | undefined): ConfigGroup => {
+  if (auth?.method === 'WebIdentity') {
+    const webIdentity = auth.webIdentity;
+    return {
+      title: 'Identity provider (OIDC)',
+      rows: [
+        required('Auth method', auth.method),
+        required('Role ARN', webIdentity?.roleArn, true),
+        required('Token URL', webIdentity?.tokenEndpoint, true),
+        ...optional('Scope', webIdentity?.scope),
+        ...optional('Audience', webIdentity?.audience),
+        credentialsRow(webIdentity?.secretRef)
+      ]
+    };
+  }
+  const accessKey = auth?.accessKey;
+  return {
+    title: 'Access key',
+    rows: [
+      required('Auth method', auth?.method),
+      required('Role ARN', accessKey?.roleArn, true),
+      credentialsRow(accessKey?.secretRef)
+    ]
+  };
+};
+
 export const rootKeyConfig = (root: RootKey): ConfigGroup[] => {
   const spec = root.spec as Record<string, any>;
   if (root.kind === 'AWSRootKey') {
-    const accessKey = spec.auth?.accessKey;
-    const secret = text(accessKey?.secretRef?.name);
     return [
       {
         title: 'KMS',
@@ -38,14 +57,7 @@ export const rootKeyConfig = (root: RootKey): ConfigGroup[] => {
           ...optional('Endpoint URL', spec.endpointUrl, true)
         ]
       },
-      {
-        title: 'Access key',
-        rows: [
-          required('Auth method', spec.auth?.method),
-          required('Role ARN', accessKey?.roleArn, true),
-          { label: 'Credentials', value: secret ? `Stored in Secret ${secret}` : '-' }
-        ]
-      }
+      awsAuthConfig(spec.auth)
     ];
   }
   if (root.kind === 'AzureRootKey') {

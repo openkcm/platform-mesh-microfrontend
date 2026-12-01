@@ -28,7 +28,7 @@ vi.mock('../src/lib/kcp', async (original) => ({
   listServiceKeys: async () => ({items:[], resourceVersion:null}), listDataEncryptionKeys: async () => [],
   subscribeDomainKeys: () => api.stop, subscribeServiceKeys: () => api.stop,
   subscribeRootKeys: (_client:unknown,_namespace:unknown,onEvent:()=>void) => { api.rootEvent=onEvent; return api.stop; },
-  createAWSRootKey: api.createRoot, createAzureRootKey: api.createRoot, createOpenBaoRootKey: api.createRoot,
+  createAWSRootKey: api.createRoot,
   deleteRootKey: api.removeRoot, subscribeDataEncryptionKeys: () => api.stop,
   deleteDomainKey: api.remove, linkDomainKeyRoot: api.linkRoot, unlinkDomainKeyRoot: api.unlinkRoot, createDomainKey: api.createDomain, createServiceKey: api.createService, createDataEncryptionKey: api.createData
 }));
@@ -689,11 +689,6 @@ const rootFixture = {kind:'AWSRootKey',provider:'AWS',metadata:{name:'aws-eu',na
   spec:{tenantNameRef:'a',lifecycle:'Active'},status:{cryptoState:{id:'aws-eu-id',lifecycleState:'Active'}}};
 const rootCard = (name: string) => screen.findByText(name,{selector:'.key-name'});
 const addRootKey = () => screen.findByText('Add Root Key',{selector:'button'});
-const fillRootKeyDialog = (name: string) => {
-  const [nameField, ...fields] = within(screen.getByRole('dialog')).getAllByRole('textbox');
-  fireEvent.change(nameField,{target:{value:name}});
-  for (const field of fields) fireEvent.change(field,{target:{value:'config-value'}});
-};
 const dialogButton = (label: string) =>
   within(screen.getByRole('dialog')).getByText(label,{selector:'button'}) as HTMLButtonElement;
 
@@ -789,49 +784,159 @@ it('rechecks manage_l1 when the user returns from L1 Key Managers', async () => 
   expect(screen.queryByLabelText('Delete Root Key')).toBeNull();
 });
 
-it('adds a second root key of the same provider under a chosen name', async () => {
+const keyArn = 'arn:aws:kms:us-east-1:123456789012:key/k1';
+const wizard = () => within(screen.getByRole('dialog'));
+const typeInto = (label: string, value: string) =>
+  fireEvent.change(wizard().getByLabelText(label),{target:{value}});
+const openKeyStep = async () => {
+  fireEvent.click(await addRootKey());
+  fireEvent.click(dialogButton('Next'));
+  fireEvent.click(dialogButton('Next'));
+};
+const fillKeyStep = (name: string) => {
+  typeInto('Name', name);
+  typeInto('Key URI', keyArn);
+};
+const fillCredentials = () => {
+  typeInto('Role ARN', 'arn:aws:iam::123456789012:role/openkcm');
+  typeInto('Access key ID', 'AKIAEXAMPLE');
+  typeInto('Secret access key', 'secret-value');
+};
+
+it('adds an AWS root key with a static secret through every wizard step', async () => {
   api.roots.mockResolvedValue([rootFixture]); api.createRoot.mockResolvedValue(undefined);
   render(<App/>); change(context('a'));
-  fireEvent.click(await addRootKey());
-  expect(pressed(within(screen.getByRole('dialog')).getByText('AWS'))).toBe(true);
-  fillRootKeyDialog('aws-us');
-  fireEvent.click(dialogButton('Add'));
-  await waitFor(() => expect(api.createRoot).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
-    namespace:'default', name:'aws-us', tenantNameRef:'a', region:'config-value', roleArn:'config-value'
-  })));
+  await openKeyStep();
+  fillKeyStep('aws-us');
+  expect((wizard().getByLabelText('Region') as HTMLInputElement).value).toBe('us-east-1');
+  fireEvent.click(dialogButton('Next'));
+  fillCredentials();
+  fireEvent.click(dialogButton('Next'));
+  expect(wizard().getByText('••••••••••••')).toBeTruthy();
+  expect(wizard().queryByText('secret-value')).toBeNull();
+  fireEvent.click(dialogButton('Create root key'));
+  await waitFor(() => expect(api.createRoot).toHaveBeenCalledWith(expect.anything(), {
+    namespace:'default', tenantNameRef:'a', name:'aws-us', keyUri:keyArn, region:'us-east-1',
+    auth:{method:'AccessKey', roleArn:'arn:aws:iam::123456789012:role/openkcm',
+      accessKeyId:'AKIAEXAMPLE', secretAccessKey:'secret-value'}
+  }));
   await screen.findByText('Root Key "aws-us" added.');
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
-it('creates the provider picked in the dialog', async () => {
-  api.createRoot.mockResolvedValue(undefined);
+it('offers only AWS and both sign-in methods, with the static secret first', async () => {
   render(<App/>); change(context('a'));
   fireEvent.click(await addRootKey());
-  fireEvent.click(within(screen.getByRole('dialog')).getByText('Azure'));
-  fillRootKeyDialog('azure-eu');
-  fireEvent.click(dialogButton('Add'));
-  await waitFor(() => expect(api.createRoot).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
-    name:'azure-eu', vaultUrl:'config-value', azureTenantId:'config-value', clientId:'config-value'
-  })));
+  expect((wizard().getByLabelText('AWS') as HTMLInputElement).checked).toBe(true);
+  for (const provider of ['Azure', 'GCP', 'HSM', 'Vault', 'OpenBao']) {
+    expect((wizard().getByLabelText(`${provider}, not implemented`) as HTMLInputElement).disabled).toBe(true);
+  }
+  fireEvent.click(dialogButton('Next'));
+  expect((wizard().getByLabelText('Static secret') as HTMLInputElement).checked).toBe(true);
+  const oidc = wizard().getByLabelText('Identity provider (OIDC)') as HTMLInputElement;
+  expect([oidc.checked, oidc.disabled]).toEqual([false, false]);
 });
 
-it('rejects a name the same provider already uses', async () => {
+const chooseOidc = async () => {
+  fireEvent.click(await addRootKey());
+  fireEvent.click(dialogButton('Next'));
+  fireEvent.click(wizard().getByLabelText('Identity provider (OIDC)'));
+  fireEvent.click(dialogButton('Next'));
+  fillKeyStep('aws-oidc');
+  fireEvent.click(dialogButton('Next'));
+};
+const fillOidc = () => {
+  typeInto('Role ARN', 'arn:aws:iam::123456789012:role/openkcm');
+  typeInto('Token URL', 'https://idp.example.test/oauth2/token');
+  typeInto('Client ID', 'openkcm-client');
+  typeInto('Client secret', 'client-secret');
+};
+
+it('adds an AWS root key that signs in through an identity provider', async () => {
+  api.createRoot.mockResolvedValue(undefined);
+  render(<App/>); change(context('a'));
+  await chooseOidc();
+  fillOidc();
+  typeInto('Scope', 'api://openkcm/.default');
+  fireEvent.click(dialogButton('Next'));
+  expect(wizard().getByText('https://idp.example.test/oauth2/token')).toBeTruthy();
+  expect(wizard().getByText('api://openkcm/.default')).toBeTruthy();
+  expect(wizard().queryByText('Audience')).toBeNull();
+  expect(wizard().queryByText('client-secret')).toBeNull();
+  fireEvent.click(dialogButton('Create root key'));
+  await waitFor(() => expect(api.createRoot).toHaveBeenCalledWith(expect.anything(), {
+    namespace:'default', tenantNameRef:'a', name:'aws-oidc', keyUri:keyArn, region:'us-east-1',
+    auth:{method:'WebIdentity', roleArn:'arn:aws:iam::123456789012:role/openkcm',
+      tokenEndpoint:'https://idp.example.test/oauth2/token', clientId:'openkcm-client', clientSecret:'client-secret',
+      scope:'api://openkcm/.default', audience:undefined}
+  }));
+});
+
+it('keeps Next disabled for a token URL that is not https', async () => {
+  render(<App/>); change(context('a'));
+  await chooseOidc();
+  fillOidc();
+  typeInto('Token URL', 'http://idp.example.test/oauth2/token');
+  expect(wizard().getByText('Use an https address.')).toBeTruthy();
+  expect(dialogButton('Next').disabled).toBe(true);
+});
+
+it('clears only the client secret when creating an identity provider root key fails', async () => {
+  api.createRoot.mockRejectedValue(new Error('gateway down'));
+  render(<App/>); change(context('a'));
+  await chooseOidc();
+  fillOidc();
+  fireEvent.click(dialogButton('Next'));
+  fireEvent.click(dialogButton('Create root key'));
+  await screen.findByText('Add Root Key failed: gateway down');
+  expect((wizard().getByLabelText('Client secret') as HTMLInputElement).value).toBe('');
+  expect((wizard().getByLabelText('Client ID') as HTMLInputElement).value).toBe('openkcm-client');
+});
+
+it('keeps a region the user typed when the key URI changes', async () => {
+  render(<App/>); change(context('a'));
+  await openKeyStep();
+  typeInto('Region', 'eu-west-1');
+  fillKeyStep('aws-us');
+  expect((wizard().getByLabelText('Region') as HTMLInputElement).value).toBe('eu-west-1');
+});
+
+it('rejects a name another AWS root key uses', async () => {
   api.roots.mockResolvedValue([rootFixture]);
   render(<App/>); change(context('a'));
-  fireEvent.click(await addRootKey());
-  fillRootKeyDialog('aws-eu');
-  expect(screen.getByText('This name is taken.')).toBeTruthy();
-  expect(dialogButton('Add').disabled).toBe(true);
-  fireEvent.click(within(screen.getByRole('dialog')).getByText('OpenBao'));
-  expect(screen.queryByText('This name is taken.')).toBeNull();
+  await openKeyStep();
+  fillKeyStep('aws-eu');
+  expect(wizard().getByText('This name is taken.')).toBeTruthy();
+  expect(dialogButton('Next').disabled).toBe(true);
   expect(api.createRoot).not.toHaveBeenCalled();
 });
 
-it('keeps Add disabled until every field is filled', async () => {
+it('keeps Next disabled until the step is complete', async () => {
   render(<App/>); change(context('a'));
-  fireEvent.click(await addRootKey());
-  fireEvent.change(within(screen.getByRole('dialog')).getAllByRole('textbox')[0],{target:{value:'aws-us'}});
-  expect(dialogButton('Add').disabled).toBe(true);
+  await openKeyStep();
+  typeInto('Name', 'aws-us');
+  expect(dialogButton('Next').disabled).toBe(true);
+  typeInto('Key URI', keyArn);
+  fireEvent.click(dialogButton('Next'));
+  typeInto('Role ARN', 'arn:aws:iam::123456789012:role/openkcm');
+  typeInto('Access key ID', 'AKIAEXAMPLE');
+  expect(dialogButton('Next').disabled).toBe(true);
+});
+
+it('keeps the wizard open on the credentials step and clears the access key when creating fails', async () => {
+  api.createRoot.mockRejectedValue(new Error('gateway down'));
+  render(<App/>); change(context('a'));
+  await openKeyStep();
+  fillKeyStep('aws-us');
+  fireEvent.click(dialogButton('Next'));
+  fillCredentials();
+  fireEvent.click(dialogButton('Next'));
+  fireEvent.click(dialogButton('Create root key'));
+  await screen.findByText('Add Root Key failed: gateway down');
+  expect((wizard().getByLabelText('Access key ID') as HTMLInputElement).value).toBe('');
+  expect((wizard().getByLabelText('Secret access key') as HTMLInputElement).value).toBe('');
+  expect((wizard().getByLabelText('Role ARN') as HTMLInputElement).value)
+    .toBe('arn:aws:iam::123456789012:role/openkcm');
 });
 
 it('deletes a root key that no Domain Key uses', async () => {
