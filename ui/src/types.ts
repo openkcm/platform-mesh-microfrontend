@@ -80,7 +80,7 @@ export interface RootKey {
   kind: 'AWSRootKey' | 'AzureRootKey' | 'OpenBaoRootKey' | 'GCPRootKey' | 'VaultRootKey' | 'HSMRootKey';
   provider: string;
   metadata: KeyMetadata;
-  spec: { tenantNameRef: string; configured?: boolean; lifecycle?: string; [key: string]: unknown };
+  spec: { tenantNameRef: string; lifecycle?: string; [key: string]: unknown };
   status?: {
     conditions?: Condition[];
     operationId?: string;

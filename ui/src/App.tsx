@@ -44,7 +44,7 @@ import '@ui5/webcomponents-icons/dist/slim-arrow-down.js';
 import '@ui5/webcomponents-icons/dist/nav-back.js';
 import '@ui5/webcomponents-icons/dist/navigation-right-arrow.js';
 
-import { emptyRootKey, rootKeyConfig, type ConfigRow } from './lib/rootKeys';
+import { rootKeyConfig, type ConfigRow } from './lib/rootKeys';
 import { FormField, inputValue } from './components/FormField';
 import { ProviderIcon, providerIconName, providerVisual } from './components/ProviderIcon';
 import { RootKeyWizard, type AwsRootKeyValues } from './components/RootKeyWizard';
@@ -1412,8 +1412,7 @@ const App = () => {
   ]);
 
   const visibleRootKeys = useMemo(
-    () => rootKeys.filter((rk) => !emptyRootKey(rk))
-      .sort((a, b) => a.kind.localeCompare(b.kind) || a.metadata.name.localeCompare(b.metadata.name)),
+    () => [...rootKeys].sort((a, b) => a.kind.localeCompare(b.kind) || a.metadata.name.localeCompare(b.metadata.name)),
     [rootKeys]
   );
   const mintable = useMemo(() => mintableDomainKeys(domainKeys, serviceKeys), [domainKeys, serviceKeys]);

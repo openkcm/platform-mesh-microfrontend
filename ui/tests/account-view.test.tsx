@@ -62,7 +62,7 @@ const snapshot = (items: any[]) => ({items,resourceVersion:null});
 const systemKey = (name = 'shared') => ({metadata:{name,namespace:'default'},spec:{tenantNameRef:'a',scope:'System',lifecycle:'Active'},status:{cryptoState:{lifecycleState:'Active'}}});
 const listByNamespace = (rows: Record<string, any[]>) => api.list.mockImplementation(async (_client: unknown, namespace: string) => snapshot(rows[namespace] ?? []));
 const activeRoot = {kind:'AWSRootKey',provider:'AWS',metadata:{name:'aws',namespace:'default'},
-  spec:{tenantNameRef:'a',configured:true,lifecycle:'Active'},status:{cryptoState:{lifecycleState:'Active'}}};
+  spec:{tenantNameRef:'a',lifecycle:'Active'},status:{cryptoState:{lifecycleState:'Active'}}};
 const change = (next: RuntimeContext) => act(() => api.context?.(next));
 const scopeSwitch = (dialog: HTMLElement) => within(within(dialog).getByRole('group'));
 const pressed = (button: HTMLElement) => button.getAttribute('aria-pressed') === 'true';
@@ -687,8 +687,6 @@ it('keeps root operations in the account namespace when the portal filters lower
 
 const rootFixture = {kind:'AWSRootKey',provider:'AWS',metadata:{name:'aws-eu',namespace:'default'},
   spec:{tenantNameRef:'a',lifecycle:'Active'},status:{cryptoState:{id:'aws-eu-id',lifecycleState:'Active'}}};
-const emptySlot = {kind:'AzureRootKey',provider:'Azure',metadata:{name:'azure',namespace:'default'},
-  spec:{tenantNameRef:'a',configured:false}};
 const rootCard = (name: string) => screen.findByText(name,{selector:'.key-name'});
 const addRootKey = () => screen.findByText('Add Root Key',{selector:'button'});
 const dialogButton = (label: string) =>
@@ -1006,16 +1004,8 @@ it.each([
   expect(screen.queryByText(/per spec\.lifecycle/)).toBeNull();
 });
 
-it('hides empty legacy slots', async () => {
-  api.roots.mockResolvedValue([rootFixture, emptySlot]);
-  const {container} = render(<App/>); change(context('a'));
-  await rootCard('aws-eu');
-  expect(screen.queryByText('azure',{selector:'.key-name'})).toBeNull();
-  expect(container.querySelectorAll('.key-card-header')).toHaveLength(1);
-});
-
-it('shows an empty L1 section when only empty slots exist', async () => {
-  api.roots.mockResolvedValue([emptySlot]);
+it('shows an empty L1 section without root keys', async () => {
+  api.roots.mockResolvedValue([]);
   render(<App/>); change(context('a'));
   await screen.findByText('No Root Keys yet.');
   expect(await addRootKey()).toBeTruthy();
@@ -1023,7 +1013,6 @@ it('shows an empty L1 section when only empty slots exist', async () => {
 
 it('offers every added root as an L2 parent when editing',async()=>{
   api.roots.mockResolvedValue([
-    emptySlot,
     {...rootFixture,kind:'AzureRootKey',metadata:{name:'azure-eu',namespace:'default'}},
     {...rootFixture,kind:'OpenBaoRootKey',metadata:{name:'openbao',namespace:'default'},
   status:{cryptoState:{lifecycleState:'Deactivated'}}}
@@ -1035,7 +1024,6 @@ it('offers every added root as an L2 parent when editing',async()=>{
   const options=within(screen.getByRole('dialog')).getAllByRole('option').map(option=>option.textContent);
   expect(options).toContain('azure-eu');
   expect(options).toContain('openbao');
-  expect(options).not.toContain('azure');
 });
 
 

@@ -637,7 +637,7 @@ export const deleteRootKey = (
 const rootKeyItems = (spec: string, withIdentity = true) => `
           items {
             ${KEY_METADATA}
-            spec { ${spec} configured }
+            spec { ${spec} }
             status {
               conditions { type status reason message lastTransitionTime }
               cryptoState { id version lifecycleState lastRotatedAt }

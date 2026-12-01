@@ -1,8 +1,5 @@
 import type { RootKey } from '../types';
 
-export const emptyRootKey = (root: RootKey): boolean =>
-  root.spec.configured === false && !root.status?.cryptoState;
-
 export type ConfigRow = { label: string; value: string; copy?: boolean };
 export type ConfigGroup = { title: string; rows: ConfigRow[] };
 
