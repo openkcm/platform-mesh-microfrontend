@@ -215,24 +215,24 @@ type DeleteTarget =
   | { kind: 'ServiceKey'; name: string; namespace: string }
   | { kind: 'DEK'; name: string; namespace: string };
 
-type DeactivateTarget = Exclude<DeleteTarget, { kind: 'RootKey' }>;
+type LifecycleTarget = Exclude<DeleteTarget, { kind: 'RootKey' }>;
 
 type DependentWarning = { kindLabel: string; names: string[]; unknown?: boolean; linked?: boolean };
 
-const lifecycleActionLabel = (current?: string): 'Activate' | 'Deactivate' | null => {
-  if (current === 'Active') return 'Deactivate';
-  if (current === 'Deactivated') return 'Activate';
+const lifecycleActionLabel = (current?: string): 'Resume' | 'Suspend' | null => {
+  if (current === 'Active') return 'Suspend';
+  if (current === 'Suspended') return 'Resume';
   return null;
 };
 
 // Child cannot be more active than parent. When the parent isn't Active,
-// the UI mirrors what the controller enforces by disabling the Activate
+// the UI mirrors what the controller enforces by disabling the Resume
 // button on the child.
 const canActivateUnderParent = (parentLifecycle?: string): boolean =>
   parentLifecycle === 'Active';
 
 const blockingParent = (key: { spec: { lifecycle?: string } }, parentActive: boolean, parentKind: string) =>
-  key.spec.lifecycle !== 'Deactivated' && !parentActive ? parentKind : undefined;
+  key.spec.lifecycle !== 'Suspended' && !parentActive ? parentKind : undefined;
 
 const deleteKindLabel = (kind: DeleteTarget['kind']): string => {
   if (kind === 'RootKey') return 'Root Key';
@@ -489,10 +489,10 @@ const LifecycleToggle = ({
   const label = lifecycleActionLabel(lifecycle);
   if (!label) return null;
   const locked = Boolean(lockedReason);
-  const reason = lockedReason ?? (label === 'Activate' ? blockedReason : undefined);
+  const reason = lockedReason ?? (label === 'Resume' ? blockedReason : undefined);
   return (
     <Button
-      design={label === 'Activate' && !reason ? 'Emphasized' : 'Default'}
+      design={label === 'Resume' && !reason ? 'Emphasized' : 'Default'}
       className={locked ? 'locked-action' : undefined}
       disabled={busyAction !== null || (Boolean(reason) && !locked)}
       onClick={locked ? onLocked : onToggle}
@@ -639,7 +639,7 @@ const ServiceKeyCard = ({
           <LifecycleToggle
             lifecycle={lifecycle}
             busyAction={busyAction}
-            blockedReason={parentActive ? undefined : 'Cannot activate while the Domain Key is not Active.'}
+            blockedReason={parentActive ? undefined : 'Cannot resume while the Domain Key is not Active.'}
             onToggle={onLifecycleToggle}
           />
           <Button
@@ -654,7 +654,11 @@ const ServiceKeyCard = ({
     >
       <ProblemStrip
         ready={conditionByType(sk.status?.conditions, 'Ready')}
-        context={{ kind: 'Service Key', inactiveParent: blockingParent(sk, parentActive, 'Domain Key') }}
+        context={{
+          kind: 'Service Key',
+          inactiveParent: blockingParent(sk, parentActive, 'Domain Key'),
+          lifecycle: sk.spec.lifecycle
+        }}
       />
       <div className="key-facts">
         <Fact area="primary" label="Parent Domain Key">
@@ -700,7 +704,7 @@ const ServiceKeyCard = ({
                         lifecycle={dekLifecycle}
                         busyAction={dekBusy}
                         blockedReason={
-                          lifecycle === 'Active' ? undefined : 'Cannot activate while the Service Key is not Active.'
+                          lifecycle === 'Active' ? undefined : 'Cannot resume while the Service Key is not Active.'
                         }
                         onToggle={() => onDekLifecycleToggle(dek)}
                       />
@@ -716,7 +720,7 @@ const ServiceKeyCard = ({
                 />
                 <ProblemStrip
                   ready={conditionByType(dek.status?.conditions, 'Ready')}
-                  context={{ kind: 'Data Key' }}
+                  context={{ kind: 'Data Key', lifecycle: dek.spec.lifecycle }}
                 />
               </div>
             );
@@ -925,7 +929,7 @@ const DomainKeyCard = ({
       </Popover>
       <ProblemStrip
         ready={conditionByType(domainKey.status?.conditions, 'Ready')}
-        context={{ kind: 'Domain Key', linked: Boolean(primary) }}
+        context={{ kind: 'Domain Key', linked: Boolean(primary), lifecycle: domainKey.spec.lifecycle }}
       />
       <RootKeyChangeStrip domainKey={domainKey} />
       <div className="key-facts">
@@ -1045,7 +1049,7 @@ const DomainKeyDetails = ({
       </div>
       <ProblemStrip
         ready={conditionByType(domainKey.status?.conditions, 'Ready')}
-        context={{ kind: 'Domain Key', linked: Boolean(primary) }}
+        context={{ kind: 'Domain Key', linked: Boolean(primary), lifecycle: domainKey.spec.lifecycle }}
       />
       <RootKeyChangeStrip domainKey={domainKey} />
       <dl className="detail-panel detail-list">
@@ -1247,7 +1251,7 @@ const App = () => {
     kind: BusyActionKind;
   } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<DeleteTarget | null>(null);
-  const [confirmDeactivate, setConfirmDeactivate] = useState<DeactivateTarget | null>(null);
+  const [confirmSuspend, setConfirmSuspend] = useState<LifecycleTarget | null>(null);
 
   const [skOpen, setSkOpen] = useState(false);
   const [skBusy, setSkBusy] = useState(false);
@@ -1315,7 +1319,7 @@ const App = () => {
     setDomainKeyResourceVersion(null);
     setServiceKeyResourceVersion(null);
     setConfirmDelete(null);
-    setConfirmDeactivate(null);
+    setConfirmSuspend(null);
     setPendingAction(null);
     setRkOpen(false); setDkOpen(false); setSkOpen(false); setDekOpen(false);
     setRkBusy(false); setDkBusy(false); setSkBusy(false); setDekBusy(false);
@@ -1750,7 +1754,7 @@ const App = () => {
   /* ---------------------------- Lifecycle handlers ----------------------- */
 
   const setLifecycleFor = async (
-    target: DeactivateTarget,
+    target: LifecycleTarget,
     desired: DesiredLifecycle
   ): Promise<void> => {
     const targetName = target.name;
@@ -1768,32 +1772,32 @@ const App = () => {
         await setDataEncryptionKeyLifecycle(accountClient, targetNamespace, targetName, desired);
         if (accountClient.signal?.aborted) return;
       }
-      setSuccess(`${deleteKindLabel(target.kind)} "${targetName}" ${desired === 'Active' ? 'activated' : 'deactivated'}.`);
+      setSuccess(`${deleteKindLabel(target.kind)} "${targetName}" ${desired === 'Active' ? 'resumed' : 'suspended'}.`);
       await reload();
     } catch (err) {
       if (accountClient.signal?.aborted) return;
-      setError(`${desired === 'Active' ? 'Activate' : 'Deactivate'} failed: ${(err as Error).message}`);
+      setError(`${desired === 'Active' ? 'Resume' : 'Suspend'} failed: ${(err as Error).message}`);
     } finally {
       if (accountClient.signal?.aborted) return;
       setPendingAction(null);
     }
   };
 
-  const handleLifecycleToggle = async (target: DeactivateTarget, currentState?: string) => {
+  const handleLifecycleToggle = async (target: LifecycleTarget, currentState?: string) => {
     const next = lifecycleActionLabel(currentState);
-    if (next === 'Activate') {
+    if (next === 'Resume') {
       await setLifecycleFor(target, 'Active');
       if (accountClient.signal?.aborted) return;
-    } else if (next === 'Deactivate') {
-      setConfirmDeactivate(target);
+    } else if (next === 'Suspend') {
+      setConfirmSuspend(target);
     }
   };
 
-  const handleConfirmDeactivate = async () => {
-    if (!confirmDeactivate) return;
-    const target = confirmDeactivate;
-    setConfirmDeactivate(null);
-    await setLifecycleFor(target, 'Deactivated');
+  const handleConfirmSuspend = async () => {
+    if (!confirmSuspend) return;
+    const target = confirmSuspend;
+    setConfirmSuspend(null);
+    await setLifecycleFor(target, 'Suspended');
     if (accountClient.signal?.aborted) return;
   };
 
@@ -2407,25 +2411,25 @@ const App = () => {
         </FlexBox>
       </Dialog>
 
-      {/* Confirm deactivate dialog */}
+      {/* Confirm suspend dialog */}
       <Dialog
-        open={Boolean(confirmDeactivate)}
-        headerText={`Deactivate ${confirmDeactivate ? deleteKindLabel(confirmDeactivate.kind) : ''}`}
-        onClose={() => setConfirmDeactivate(null)}
+        open={Boolean(confirmSuspend)}
+        headerText={`Suspend ${confirmSuspend ? deleteKindLabel(confirmSuspend.kind) : ''}`}
+        onClose={() => setConfirmSuspend(null)}
         footer={
           <Bar
             design="Footer"
             endContent={
               <>
-                <Button design="Transparent" onClick={() => setConfirmDeactivate(null)}>
+                <Button design="Transparent" onClick={() => setConfirmSuspend(null)}>
                   Cancel
                 </Button>
                 <Button
                   design="Negative"
-                  disabled={!confirmDeactivate || pendingAction?.kind === 'lifecycle'}
-                  onClick={handleConfirmDeactivate}
+                  disabled={!confirmSuspend || pendingAction?.kind === 'lifecycle'}
+                  onClick={handleConfirmSuspend}
                 >
-                  {pendingAction?.kind === 'lifecycle' ? 'Deactivating…' : 'Deactivate'}
+                  {pendingAction?.kind === 'lifecycle' ? 'Suspending…' : 'Suspend'}
                 </Button>
               </>
             }
@@ -2437,12 +2441,12 @@ const App = () => {
           style={{ gap: '0.75rem', width: CONFIRM_DIALOG_WIDTH, padding: '0.5rem 0' }}
         >
           <MessageStrip design="Critical" hideCloseButton>
-            Deactivating turns only this key off. Keys under it are not changed. You can re-activate it later.
+            Suspending turns only this key off. Keys under it are not changed. You can resume it later.
           </MessageStrip>
           <div>
-            Deactivate{' '}
+            Suspend{' '}
             <strong>
-              {confirmDeactivate?.name ?? ''}
+              {confirmSuspend?.name ?? ''}
             </strong>
             ?
           </div>

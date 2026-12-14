@@ -10,7 +10,7 @@ const api = vi.hoisted(() => ({
   createRoot: vi.fn(), removeRoot: vi.fn(),
   services: vi.fn(), all: vi.fn(), list: vi.fn(), roots: vi.fn(), tenants: vi.fn(), remove: vi.fn(),
   createDomain: vi.fn(), createService: vi.fn(), createData: vi.fn(), navigate: vi.fn(), back: vi.fn(), stop: vi.fn(),
-  linkRoot: vi.fn(), unlinkRoot: vi.fn()
+  linkRoot: vi.fn(), unlinkRoot: vi.fn(), setDomainLifecycle: vi.fn()
 }));
 vi.mock('../src/lib/luigi', async (original) => ({
   ...await original<typeof import('../src/lib/luigi')>(),
@@ -30,6 +30,7 @@ vi.mock('../src/lib/kcp', async (original) => ({
   subscribeRootKeys: (_client:unknown,_namespace:unknown,onEvent:()=>void) => { api.rootEvent=onEvent; return api.stop; },
   createAWSRootKey: api.createRoot,
   deleteRootKey: api.removeRoot, subscribeDataEncryptionKeys: () => api.stop,
+  setDomainKeyLifecycle: api.setDomainLifecycle,
   deleteDomainKey: api.remove, linkDomainKeyRoot: api.linkRoot, unlinkDomainKeyRoot: api.unlinkRoot, createDomainKey: api.createDomain, createServiceKey: api.createService, createDataEncryptionKey: api.createData
 }));
 vi.mock('@ui5/webcomponents-base/dist/asset-registries/Icons.js', () => ({ registerIcon: () => {} }));
@@ -212,7 +213,7 @@ it('greys the actions of a System key outside all namespaces and puts the reason
     within(card).getAllByLabelText('To change a System key, select all namespaces.') as HTMLButtonElement[];
   expect(actions).toHaveLength(3);
   expect(actions.every((button) => button.classList.contains('locked-action'))).toBe(true);
-  expect(within(card).getByText('Deactivate', {selector: 'button'})).toBe(actions[0]);
+  expect(within(card).getByText('Suspend', {selector: 'button'})).toBe(actions[0]);
   expect(card.querySelector('.key-card-header .key-note')?.textContent)
     .toBe('To change a System key, select all namespaces.');
   expect(card.querySelector('.key-card-body .key-note')).toBeNull();
@@ -231,7 +232,7 @@ it('keeps the actions of a System key clickable and answers a click with what to
   const actions =
     within(card).getAllByLabelText('To change a System key, select all namespaces.') as HTMLButtonElement[];
   expect(document.querySelector('[data-popover]')).toBeNull();
-  for (const [button, verb] of [[actions[0], 'deactivate'], [actions[1], 'edit'], [actions[2], 'delete']] as const) {
+  for (const [button, verb] of [[actions[0], 'suspend'], [actions[1], 'edit'], [actions[2], 'delete']] as const) {
     expect(button.disabled).toBe(false);
     fireEvent.click(button);
     expect(document.querySelector('[data-popover]')?.textContent).toBe(`To ${verb} a System key, select all namespaces.`);
@@ -706,7 +707,7 @@ it.each(['deny','pending','failure','malformed'])(
   expect(screen.queryByLabelText('Delete Root Key')).toBeNull();
   const rootDelete = screen.getByLabelText('Only L1 Key Managers can delete Root Keys.') as HTMLButtonElement;
   expect(rootDelete.disabled).toBe(true);
-  expect(screen.queryByText('Deactivate',{selector:'button'})).toBeNull();
+  expect(screen.queryByText('Suspend',{selector:'button'})).toBeNull();
   expect(screen.getAllByText('Create Domain Key').every((button) => !(button as HTMLButtonElement).disabled)).toBe(true);
 });
 
@@ -748,7 +749,7 @@ it('hides L1 writes and closes a delete dialog when focus detects a revoked role
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(screen.queryByText('Add Root Key')).toBeNull();
   expect(screen.queryByLabelText('Delete Root Key')).toBeNull();
-  expect(screen.queryByText('Deactivate',{selector:'button'})).toBeNull();
+  expect(screen.queryByText('Suspend',{selector:'button'})).toBeNull();
   expect(screen.getAllByText('Create Domain Key').every(button => !(button as HTMLButtonElement).disabled)).toBe(true);
 });
 
@@ -984,20 +985,95 @@ it('shows a root key as the customer data only, without status or lifecycle acti
   expect(within(card).getByText('arn:aws:…ey/abc').getAttribute('title')).toBe(arn);
   expect(card.querySelector('.status-pill')).toBeNull();
   expect(within(card).queryByText(/could not be created/)).toBeNull();
-  expect(within(card).queryByText('Deactivate',{selector:'button'})).toBeNull();
-  expect(within(card).queryByText('Activate',{selector:'button'})).toBeNull();
+  expect(within(card).queryByText('Suspend',{selector:'button'})).toBeNull();
+  expect(within(card).queryByText('Resume',{selector:'button'})).toBeNull();
   expect((screen.getByLabelText('Delete Root Key') as HTMLButtonElement).disabled).toBe(false);
 });
 
+const suspendedKey = (name: string) => ({...key('default',name),
+  spec:{tenantNameRef:'a',scope:'Instance',lifecycle:'Suspended'},status:{cryptoState:{lifecycleState:'Suspended'}}});
+
+it('suspends an active Domain Key only after confirmation', async () => {
+  // given
+  api.all.mockResolvedValue(snapshot([key('default','orders')]));
+  api.setDomainLifecycle.mockResolvedValue(undefined);
+  render(<App/>); change({...context('a'),viewLevel:'account'});
+
+  // when
+  fireEvent.click(await screen.findByText('Suspend', {selector: 'button'}));
+  const dialog = screen.getByRole('dialog');
+
+  // then
+  expect(within(dialog).getByText('Suspend Domain Key')).toBeTruthy();
+  expect(within(dialog).getByText(
+    'Suspending turns only this key off. Keys under it are not changed. You can resume it later.')).toBeTruthy();
+  expect(api.setDomainLifecycle).not.toHaveBeenCalled();
+
+  // when
+  fireEvent.click(within(dialog).getByText('Suspend', {selector: 'button'}));
+
+  // then
+  await waitFor(() => expect(api.setDomainLifecycle)
+    .toHaveBeenCalledWith(expect.anything(), 'default', 'orders', 'Suspended'));
+});
+
+it('resumes a suspended Domain Key without a dialog', async () => {
+  // given
+  api.all.mockResolvedValue(snapshot([suspendedKey('orders')]));
+  api.setDomainLifecycle.mockResolvedValue(undefined);
+  render(<App/>); change({...context('a'),viewLevel:'account'});
+
+  // when
+  fireEvent.click(await screen.findByText('Resume', {selector: 'button'}));
+
+  // then
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await waitFor(() => expect(api.setDomainLifecycle)
+    .toHaveBeenCalledWith(expect.anything(), 'default', 'orders', 'Active'));
+});
+
+it('offers neither Suspend nor Resume for a deactivated Domain Key', async () => {
+  // given
+  const retired = {...key('default','retired'),status:{cryptoState:{lifecycleState:'Deactivated'}}};
+  api.all.mockResolvedValue(snapshot([retired]));
+
+  // when
+  render(<App/>); change({...context('a'),viewLevel:'account'});
+  await screen.findByText('retired', {selector: '.key-name'});
+
+  // then
+  expect(screen.queryByText('Suspend', {selector: 'button'})).toBeNull();
+  expect(screen.queryByText('Resume', {selector: 'button'})).toBeNull();
+});
+
 it.each([
-  ['Active', 'This Domain Key is deactivated and cannot be used.'],
-  ['Deactivated', 'This Domain Key is deactivated and cannot be used.']
-])('words a deactivated Domain Key with spec %s under a missing Root Key', async (lifecycle, text) => {
+  ['Suspended', 'This Domain Key could not be suspended.'],
+  ['Active', 'This Domain Key could not be resumed.']
+])('says which action failed when the Domain Key should be %s', async (lifecycle, text) => {
+  // given
+  api.all.mockResolvedValue(snapshot([{...key('default','orders'),
+    spec:{tenantNameRef:'a',scope:'Instance',lifecycle},
+    status:{cryptoState:{lifecycleState:lifecycle === 'Active' ? 'Suspended' : 'Active'},conditions:[
+      {type:'Ready',status:'False',reason:'LifecycleTransitionFailed',message:'SuspendKey: key not found'}
+    ]}}]));
+
+  // when
+  render(<App/>); change({...context('a'),viewLevel:'account'});
+
+  // then
+  expect(await screen.findByText(new RegExp(`^${text}`))).toBeTruthy();
+  expect(screen.queryByText(/resumed or suspended|key not found/)).toBeNull();
+});
+
+it.each([
+  ['Active', 'This Domain Key is suspended and cannot be used.'],
+  ['Suspended', 'This Domain Key is suspended and cannot be used.']
+])('words a suspended Domain Key with spec %s under a missing Root Key', async (lifecycle, text) => {
   const gone = {kind:'AWSRootKey',name:'gone',namespace:'default'};
   api.all.mockResolvedValue(snapshot([{...key('default','orphan'),
     spec:{tenantNameRef:'a',scope:'Namespace',lifecycle,primaryRootKeyRef:gone},
-    status:{cryptoState:{lifecycleState:'Deactivated'},conditions:[
-      {type:'Ready',status:'False',reason:'Deactivated',message:'DomainKey deactivated per spec.lifecycle.'}
+    status:{cryptoState:{lifecycleState:'Suspended'},conditions:[
+      {type:'Ready',status:'False',reason:'Suspended',message:'DomainKey suspended per spec.lifecycle.'}
     ]}}]));
   render(<App/>); change({...context('a'),viewLevel:'account'});
   await screen.findByText(text);
@@ -1202,7 +1278,7 @@ it('shows the details page with the Root Key and every Service Key across namesp
   expect(screen.queryByText('5f3c2a1b…07e9a2')).toBeNull();
   expect(document.querySelector('.key-card')).toBeNull();
   expect(screen.queryByLabelText('Delete Root Key')).toBeNull();
-  expect(screen.queryByText('Deactivate', {selector: 'button'})).toBeNull();
+  expect(screen.queryByText('Suspend', {selector: 'button'})).toBeNull();
   expect(screen.queryByLabelText('Edit Domain Key')).toBeNull();
   fireEvent.click(screen.getByText('Back to Keys'));
   expect(api.back).toHaveBeenCalledWith(expect.any(AbortSignal));

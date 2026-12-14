@@ -21,7 +21,7 @@ describe('readyProblem', () => {
     const reasons = [
       'RootKeyCreateFailed',
       'TenantResolutionFailed',
-      'Deactivated',
+      'Suspended',
       'DomainKeyNotActive',
       'ServiceKeyNotActive',
       'Unconfigured',
@@ -120,7 +120,7 @@ describe('readyProblem', () => {
   it('has its own wording for every reason the controller sets on a key that is not ready', () => {
     // given
     const reasons = [
-      'Processing', 'AwaitingTenant', 'Unconfigured', 'AwaitingRootKeyActivation', 'Activating', 'Deactivated',
+      'Processing', 'AwaitingTenant', 'Unconfigured', 'AwaitingRootKeyActivation', 'Activating', 'Suspended',
       'DomainKeyNotActive', 'DomainKeyNotFound', 'DomainKeyInUse', 'DomainKeyNamespaceNotAllowed',
       'DomainKeyNotShared', 'DomainKeyLimitExceeded', 'ServiceKeyNotActive', 'ServiceKeyNotFound',
       'RootKeyResolutionFailed', 'CredentialsPending', 'CredentialsInvalid', 'CredentialsForbidden',
@@ -148,14 +148,30 @@ describe('readyProblem', () => {
     });
   });
 
-  it('says a key is deactivated, and why when its parent is not active', () => {
+  it('says a key is suspended, and why when its parent is not active', () => {
     // when
-    const own = readyProblem(ready('Deactivated'), domainKey);
-    const clamped = readyProblem(ready('Deactivated'), { ...domainKey, inactiveParent: 'Root Key' });
+    const own = readyProblem(ready('Suspended'), domainKey);
+    const clamped = readyProblem(ready('Suspended'), { ...domainKey, inactiveParent: 'Root Key' });
 
     // then
-    expect(own).toEqual({ design: 'Critical', text: 'This Domain Key is deactivated and cannot be used.' });
-    expect(clamped?.text).toBe('This Domain Key was deactivated because the Root Key it depends on is not active.');
+    expect(own).toEqual({ design: 'Critical', text: 'This Domain Key is suspended and cannot be used.' });
+    expect(clamped?.text).toBe('This Domain Key is suspended because the Root Key it depends on is not active.');
+  });
+
+  it('names the action that failed: suspend or resume', () => {
+    // when
+    const suspend = readyProblem(ready('LifecycleTransitionFailed'), { kind: 'Service Key', lifecycle: 'Suspended' });
+    const resume = readyProblem(ready('LifecycleTransitionFailed'), { kind: 'Service Key', lifecycle: 'Active' });
+    const unset = readyProblem(ready('LifecycleTransitionFailed'), { kind: 'Service Key' });
+
+    // then
+    expect(suspend).toEqual({
+      design: 'Negative',
+      text: 'This Service Key could not be suspended. Try again in a few minutes. ' +
+        'If it keeps failing, contact your administrator.'
+    });
+    expect(resume?.text).toMatch(/^This Service Key could not be resumed\. /);
+    expect(unset?.text).toMatch(/^This Service Key could not be resumed\. /);
   });
 
   it('falls back to a generic text for a reason it has no wording for', () => {

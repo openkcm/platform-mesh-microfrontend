@@ -834,7 +834,7 @@ export const deleteDataEncryptionKey = (opts: KcpClientOptions, namespace: strin
 
 /* ---------------------------- Lifecycle ------------------------------------ */
 
-export type DesiredLifecycle = 'Active' | 'Deactivated';
+export type DesiredLifecycle = 'Active' | 'Suspended';
 
 const updateLifecycleMutation = (kind: string, field: string) => `
   mutation Update${kind}Lifecycle($ns: String!, $name: String!, $object: ${openKcmInputType(kind)}!) {
