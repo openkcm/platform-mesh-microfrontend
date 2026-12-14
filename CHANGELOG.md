@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.18.0 (2026-12-14)
+
+## What's Changed
+* refactor: drop root key configured flag by @ykld-work in https://github.com/openkcm/platform-mesh-microfrontend/pull/44
+* feat: add root keys through a step-by-step wizard by @ykld-work in https://github.com/openkcm/platform-mesh-microfrontend/pull/45
+* feat: suspend and resume keys instead of deactivating them by @ykld-work in https://github.com/openkcm/platform-mesh-microfrontend/pull/48
+
+
+**Full Changelog**: https://github.com/openkcm/platform-mesh-microfrontend/compare/v0.17.0...v0.18.0
+
 ## 0.17.0 (2026-11-20)
 
 ## What's Changed
