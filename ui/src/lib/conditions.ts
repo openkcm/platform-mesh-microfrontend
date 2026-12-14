@@ -14,6 +14,7 @@ export interface ProblemContext {
   kind: string;
   inactiveParent?: string;
   linked?: boolean;
+  lifecycle?: string;
 }
 
 const RETRY = 'Try again in a few minutes. If it keeps failing, contact your administrator.';
@@ -46,10 +47,10 @@ const WORDING: Record<string, Wording> = {
   Unconfigured: notice(unconfigured),
   AwaitingRootKeyActivation: notice(activating),
   Activating: notice(activating),
-  Deactivated: notice(({ kind, inactiveParent }) =>
+  Suspended: notice(({ kind, inactiveParent }) =>
     inactiveParent
-      ? `This ${kind} was deactivated because the ${inactiveParent} it depends on is not active.`
-      : `This ${kind} is deactivated and cannot be used.`),
+      ? `This ${kind} is suspended because the ${inactiveParent} it depends on is not active.`
+      : `This ${kind} is suspended and cannot be used.`),
 
   DomainKeyNotActive: notice(waitingFor('Domain Key')),
   ServiceKeyNotActive: notice(waitingFor('Service Key')),
@@ -91,7 +92,8 @@ const WORDING: Record<string, Wording> = {
   KeyProcessingFailed: failure(({ kind }) => `The key service could not finish setting up this ${kind}. ${RETRY}`),
   RootKeyProcessingFailed: failure(({ kind }) =>
     `The key service could not set up the Root Key of this ${kind}. ${RETRY}`),
-  LifecycleTransitionFailed: failure(({ kind }) => `This ${kind} could not be activated or deactivated. ${RETRY}`),
+  LifecycleTransitionFailed: failure(({ kind, lifecycle }) =>
+    `This ${kind} could not be ${lifecycle === 'Suspended' ? 'suspended' : 'resumed'}. ${RETRY}`),
   ResetFailed: failure(({ kind }) => `This ${kind} could not be reset. ${RETRY}`)
 };
 

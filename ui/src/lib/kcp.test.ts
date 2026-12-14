@@ -258,17 +258,17 @@ describe('OpenKCM GraphQL mutation schema contract', () => {
     {
       operation: 'updateDomainKey',
       inputType: 'OperationsOpenkcmIoV1alpha1DomainKey_Input!',
-      invoke: () => setDomainKeyLifecycle(client, 'default', 'domain-key', 'Deactivated')
+      invoke: () => setDomainKeyLifecycle(client, 'default', 'domain-key', 'Suspended')
     },
     {
       operation: 'updateServiceKey',
       inputType: 'OperationsOpenkcmIoV1alpha1ServiceKey_Input!',
-      invoke: () => setServiceKeyLifecycle(client, 'default', 'service-key', 'Deactivated')
+      invoke: () => setServiceKeyLifecycle(client, 'default', 'service-key', 'Suspended')
     },
     {
       operation: 'updateDataEncryptionKey',
       inputType: 'OperationsOpenkcmIoV1alpha1DataEncryptionKey_Input!',
-      invoke: () => setDataEncryptionKeyLifecycle(client, 'default', 'data-key', 'Deactivated')
+      invoke: () => setDataEncryptionKeyLifecycle(client, 'default', 'data-key', 'Suspended')
     }
   ];
 
