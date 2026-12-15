@@ -692,6 +692,45 @@ const rootCard = (name: string) => screen.findByText(name,{selector:'.key-name'}
 const addRootKey = () => screen.findByText('Add Root Key',{selector:'button'});
 const dialogButton = (label: string) =>
   within(screen.getByRole('dialog')).getByText(label,{selector:'button'}) as HTMLButtonElement;
+const popovers = () => [...document.querySelectorAll('[data-popover]')].map((popover) => popover.textContent);
+
+it('greys Add Root Key and Delete Root Key in a namespace and puts the reason on the card', async () => {
+  api.roots.mockResolvedValue([rootFixture]);
+  render(<App/>); change(context('a', 'team-a'));
+  const card = (await rootCard('aws-eu')).closest('.key-card-content') as HTMLElement;
+  const add = await addRootKey() as HTMLButtonElement;
+  const remove = within(card).getByLabelText('To change a Root Key, select all namespaces.') as HTMLButtonElement;
+  expect([add, remove].every((button) => button.classList.contains('locked-action') && !button.disabled)).toBe(true);
+  expect(add.getAttribute('aria-label')).toBe('To change a Root Key, select all namespaces.');
+  expect(card.querySelector('.key-card-header .key-note')?.textContent)
+    .toBe('To change a Root Key, select all namespaces.');
+  expect(screen.queryByLabelText('Delete Root Key')).toBeNull();
+});
+
+it('answers a click on a locked Root Key action with what to do instead', async () => {
+  api.roots.mockResolvedValue([rootFixture]);
+  render(<App/>); change(context('a', 'team-a'));
+  const card = (await rootCard('aws-eu')).closest('.key-card-content') as HTMLElement;
+  fireEvent.click(await addRootKey());
+  expect(popovers()).toEqual(['To add a Root Key, select all namespaces.']);
+  fireEvent.click(within(card).getByLabelText('To change a Root Key, select all namespaces.'));
+  expect(popovers()).toContain('To delete a Root Key, select all namespaces.');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(api.removeRoot).not.toHaveBeenCalled();
+});
+
+it('keeps Add Root Key and Delete Root Key open while all namespaces are selected', async () => {
+  api.roots.mockResolvedValue([rootFixture]);
+  render(<App/>); change(context('a'));
+  const card = (await rootCard('aws-eu')).closest('.key-card-content') as HTMLElement;
+  const add = await addRootKey();
+  const remove = within(card).getByLabelText('Delete Root Key') as HTMLButtonElement;
+  expect([add, remove].some((button) => button.classList.contains('locked-action'))).toBe(false);
+  expect(card.querySelector('.key-note')).toBeNull();
+  fireEvent.click(remove);
+  expect(popovers()).toEqual([]);
+  expect(screen.getByRole('dialog')).toBeTruthy();
+});
 
 it.each(['deny','pending','failure','malformed'])(
   'disables L1 actions for %s and preserves lower-tier actions', async (mode) => {
