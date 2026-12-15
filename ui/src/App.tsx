@@ -115,6 +115,7 @@ const ROOT_KEY_DETAILS_WIDTH = 'min(36rem, 85vw)';
 const CONFIRM_DIALOG_WIDTH = 'min(26rem, 80vw)';
 const SYSTEM_KEY_HINT = 'To change a System key, select all namespaces.';
 const ROOT_KEY_DELETE_HINT = 'Only L1 Key Managers can delete Root Keys.';
+const ROOT_KEY_LOCKED_HINT = 'To change a Root Key, select all namespaces.';
 const COPY_FEEDBACK_MS = 1500;
 const ID_HEAD = 8;
 const ID_TAIL = 6;
@@ -470,6 +471,32 @@ const MissingRef = ({ name }: { name: string }) => (
 );
 
 type ClickTarget = { currentTarget: HTMLElement | null };
+type Explained = { opener: HTMLElement; verb: string };
+
+const useLockedExplanation = () => {
+  const [explained, setExplained] = useState<Explained | null>(null);
+  const explain = (verb: string) => (event: ClickTarget) => {
+    if (event.currentTarget) setExplained({ opener: event.currentTarget, verb });
+  };
+  return { explained, explain, close: () => setExplained(null) };
+};
+
+const LockedReason = ({
+  explained,
+  subject,
+  onClose
+}: {
+  explained: Explained | null;
+  subject: string;
+  onClose: () => void;
+}) => (
+  <Popover opener={explained?.opener} open={Boolean(explained)} placement="Bottom" onClose={onClose}>
+    <span className="locked-reason">
+      <Icon name="message-warning" />
+      {`To ${explained?.verb ?? 'change'} ${subject}, select all namespaces.`}
+    </span>
+  </Popover>
+);
 
 const LifecycleToggle = ({
   lifecycle,
@@ -750,16 +777,37 @@ const findLinkedRootKey = (
     : undefined;
 };
 
+const AddRootKeyButton = ({ locked, onAdd }: { locked: boolean; onAdd: () => void }) => {
+  const { explained, explain, close } = useLockedExplanation();
+  return (
+    <>
+      <Button
+        design="Transparent"
+        icon="sys-add"
+        className={locked ? 'locked-action' : undefined}
+        onClick={locked ? explain('add') : onAdd}
+        tooltip={locked ? ROOT_KEY_LOCKED_HINT : undefined}
+      >
+        Add Root Key
+      </Button>
+      <LockedReason explained={explained} subject="a Root Key" onClose={close} />
+    </>
+  );
+};
+
 const RootKeyCard = ({
-  rk, busyAction, canManage, onDelete, onDetails
+  rk, busyAction, canManage, readOnly, onDelete, onDetails
 }: {
   rk: RootKey;
   busyAction: BusyActionKind;
   canManage: boolean;
+  readOnly: boolean;
   onDelete: () => void;
   onDetails: () => void;
 }) => {
   const writeInFlight = busyAction !== null || isDeleting(rk);
+  const locked = canManage && readOnly;
+  const { explained, explain, close } = useLockedExplanation();
   const region = typeof rk.spec.region === 'string' && rk.spec.region ? rk.spec.region : undefined;
   const keyUri = typeof rk.spec.keyUri === 'string' && rk.spec.keyUri ? rk.spec.keyUri : undefined;
   return (
@@ -769,18 +817,21 @@ const RootKeyCard = ({
       name={rk.metadata.name}
       subtitle={region ? `${providerVisual(rk.kind).label} · ${region}` : providerVisual(rk.kind).label}
       lifecycle={isDeleting(rk) ? 'Deleting' : undefined}
+      note={locked ? ROOT_KEY_LOCKED_HINT : undefined}
       actions={
         <>
           <Button
             design="Transparent"
             icon="delete"
+            className={locked ? 'locked-action' : undefined}
             disabled={writeInFlight || !canManage}
-            onClick={onDelete}
-            tooltip={canManage ? 'Delete Root Key' : ROOT_KEY_DELETE_HINT}
+            onClick={locked ? explain('delete') : onDelete}
+            tooltip={!canManage ? ROOT_KEY_DELETE_HINT : locked ? ROOT_KEY_LOCKED_HINT : 'Delete Root Key'}
           />
         </>
       }
     >
+      <LockedReason explained={explained} subject="a Root Key" onClose={close} />
       <div className="key-facts">
         {keyUri && <Fact area="primary" label="Key ARN"><CopyableId id={keyUri} /></Fact>}
         <Button
@@ -872,10 +923,7 @@ const DomainKeyCard = ({
 }) => {
   const lifecycle = keyLifecycle(domainKey);
   const locked = busyAction !== null || isDeleting(domainKey);
-  const [explained, setExplained] = useState<{ opener: HTMLElement; verb: string } | null>(null);
-  const explain = (verb: string) => (event: ClickTarget) => {
-    if (event.currentTarget) setExplained({ opener: event.currentTarget, verb });
-  };
+  const { explained, explain, close } = useLockedExplanation();
   const primary = linkedRootKeyRef(domainKey);
   const primaryRk = findLinkedRootKey(domainKey, rootKeys, namespace, accountNamespace);
 
@@ -916,17 +964,7 @@ const DomainKeyCard = ({
         </>
       }
     >
-      <Popover
-        opener={explained?.opener}
-        open={Boolean(explained)}
-        placement="Bottom"
-        onClose={() => setExplained(null)}
-      >
-        <span className="locked-reason">
-          <Icon name="message-warning" />
-          {`To ${explained?.verb ?? 'change'} a System key, select all namespaces.`}
-        </span>
-      </Popover>
+      <LockedReason explained={explained} subject="a System key" onClose={close} />
       <ProblemStrip
         ready={conditionByType(domainKey.status?.conditions, 'Ready')}
         context={{ kind: 'Domain Key', linked: Boolean(primary), lifecycle: domainKey.spec.lifecycle }}
@@ -1299,6 +1337,7 @@ const App = () => {
   const accountNamespace = ctx.accountNamespace || 'default';
   const resourceNamespace = ctx.namespace;
   const dataNamespace = ctx.openkcmPage === 'domain-key' ? null : resourceNamespace;
+  const rootKeysLocked = Boolean(resourceNamespace);
 
   const accountName = useMemo(
     () => tenant?.metadata.name ?? ctx.workspacePath?.split(':').pop() ?? '',
@@ -2036,9 +2075,7 @@ const App = () => {
                 collapsed={collapsedSections.L1}
                 onToggle={() => toggleSection('L1')}
                 rightContent={canManageL1 ? (
-                  <Button design="Transparent" icon="sys-add" onClick={openRkCreateDialog}>
-                    Add Root Key
-                  </Button>
+                  <AddRootKeyButton locked={rootKeysLocked} onAdd={openRkCreateDialog} />
                 ) : undefined}
               />
               <Collapse open={!collapsedSections.L1} offset="var(--page-gap)">
@@ -2053,6 +2090,7 @@ const App = () => {
                         key={rootKeyId(rk)}
                         rk={rk}
                         canManage={canManageL1}
+                        readOnly={rootKeysLocked}
                         busyAction={busyActionFor('RootKey', rk.metadata.name)}
                         onDelete={() => setConfirmDelete({ kind: 'RootKey', rootKey: rk })}
                         onDetails={() => setRkDetails(rk)}
