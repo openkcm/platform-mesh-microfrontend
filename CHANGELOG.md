@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.19.0 (2026-12-15)
+
+## What's Changed
+* feat: lock root keys while a namespace is selected by @ykld-work in https://github.com/openkcm/platform-mesh-microfrontend/pull/49
+
+
+**Full Changelog**: https://github.com/openkcm/platform-mesh-microfrontend/compare/v0.18.0...v0.19.0
+
 ## 0.18.0 (2026-12-14)
 
 ## What's Changed
