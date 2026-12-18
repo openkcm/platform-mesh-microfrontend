@@ -94,7 +94,8 @@ const WORDING: Record<string, Wording> = {
     `The key service could not set up the Root Key of this ${kind}. ${RETRY}`),
   LifecycleTransitionFailed: failure(({ kind, lifecycle }) =>
     `This ${kind} could not be ${lifecycle === 'Suspended' ? 'suspended' : 'resumed'}. ${RETRY}`),
-  ResetFailed: failure(({ kind }) => `This ${kind} could not be reset. ${RETRY}`)
+  ResetFailed: failure(({ kind }) => `This ${kind} could not be reset. ${RETRY}`),
+  DeleteFailed: notice(({ kind }) => `This ${kind} could not be deleted yet. It keeps trying automatically.`)
 };
 
 const fallback = ({ kind }: ProblemContext) => `Something went wrong with this ${kind}. ${RETRY}`;
