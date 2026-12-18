@@ -126,7 +126,7 @@ describe('readyProblem', () => {
       'RootKeyResolutionFailed', 'CredentialsPending', 'CredentialsInvalid', 'CredentialsForbidden',
       'ProviderUnsupported', 'LinkFailed', 'TenantResolutionFailed', 'KeyCreateFailed', 'DEKCreateFailed',
       'DomainKeyCreateFailed', 'ServiceKeyCreateFailed', 'KeyProcessingFailed', 'RootKeyProcessingFailed',
-      'LifecycleTransitionFailed'
+      'LifecycleTransitionFailed', 'DeleteFailed'
     ];
 
     // when
@@ -172,6 +172,17 @@ describe('readyProblem', () => {
     });
     expect(resume?.text).toMatch(/^This Service Key could not be resumed\. /);
     expect(unset?.text).toMatch(/^This Service Key could not be resumed\. /);
+  });
+
+  it('says a key that could not be deleted yet keeps trying', () => {
+    // when
+    const problem = readyProblem(ready('DeleteFailed'), domainKey);
+
+    // then
+    expect(problem).toEqual({
+      design: 'Critical',
+      text: 'This Domain Key could not be deleted yet. It keeps trying automatically.'
+    });
   });
 
   it('falls back to a generic text for a reason it has no wording for', () => {
