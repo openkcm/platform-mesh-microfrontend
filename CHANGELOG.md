@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.20.0 (2026-12-18)
+
+## What's Changed
+* feat: say when a key could not be deleted yet by @ykld-work in https://github.com/openkcm/platform-mesh-microfrontend/pull/51
+
+
+**Full Changelog**: https://github.com/openkcm/platform-mesh-microfrontend/compare/v0.19.0...v0.20.0
+
 ## 0.19.0 (2026-12-15)
 
 ## What's Changed
