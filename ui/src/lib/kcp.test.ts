@@ -407,6 +407,22 @@ describe('DomainKey scope', () => {
     expect(lastRequest().query).toMatch(/scope tenantNameRef/);
   });
 
+  it('keeps the scope when the gateway only lacks the activate field', async () => {
+    // given
+    fetchMock
+      .mockResolvedValueOnce(
+        graphqlResponse({ errors: [{ message: 'Cannot query field "activate" on type "DomainKeySpec".' }] })
+      )
+      .mockResolvedValueOnce(domainKeysResponse.clone());
+
+    // when
+    await listDomainKeys(client, 'team-a');
+
+    // then
+    expect(lastRequest().query).toMatch(/scope tenantNameRef/);
+    expect(lastRequest().query).not.toContain('activate');
+  });
+
   it.each([
     ['one namespace', () => listDomainKeys(client, 'team-a')],
     ['the whole account', () => listAllDomainKeys(client)]

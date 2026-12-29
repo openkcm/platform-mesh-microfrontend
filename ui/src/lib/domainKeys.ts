@@ -14,7 +14,14 @@ export const isRootKeyLinked = (dk: DomainKey): boolean =>
   Boolean(dk.status?.conditions?.some((c) =>
     c.type === 'RootKeyLinked' && c.status === 'True' && c.reason === 'Linked'));
 
-const isActive = (dk: DomainKey) => keyLifecycle(dk) === 'Active';
+const canHoldServiceKeys = (dk: DomainKey) => ['PreActive', 'Active'].includes(keyLifecycle(dk));
+
+export type ActivationStage = 'available' | 'running';
+
+export const activationStage = (dk: DomainKey): ActivationStage | undefined => {
+  if (keyLifecycle(dk) !== 'PreActive') return undefined;
+  return dk.spec.activate && isRootKeyLinked(dk) ? 'running' : 'available';
+};
 
 type Named = { metadata: { name: string; creationTimestamp?: string } };
 
@@ -58,5 +65,5 @@ export const mintableDomainKeys = (domainKeys: DomainKey[], serviceKeys: Service
   });
   const freeInstanceKeys = instanceDomainKeys(domainKeys).filter((dk) => !serviceKeyOn(dk, serviceKeys));
   const systemKeys = domainKeys.filter((dk) => domainKeyScope(dk) === 'System').sort(olderFirst);
-  return [...namespaceKeys, ...freeInstanceKeys, ...systemKeys].filter(isActive);
+  return [...namespaceKeys, ...freeInstanceKeys, ...systemKeys].filter(canHoldServiceKeys);
 };

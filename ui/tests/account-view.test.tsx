@@ -10,7 +10,7 @@ const api = vi.hoisted(() => ({
   createRoot: vi.fn(), removeRoot: vi.fn(),
   services: vi.fn(), all: vi.fn(), list: vi.fn(), roots: vi.fn(), tenants: vi.fn(), remove: vi.fn(),
   createDomain: vi.fn(), createService: vi.fn(), createData: vi.fn(), navigate: vi.fn(), back: vi.fn(), stop: vi.fn(),
-  linkRoot: vi.fn(), unlinkRoot: vi.fn(), setDomainLifecycle: vi.fn()
+  linkRoot: vi.fn(), unlinkRoot: vi.fn(), setDomainLifecycle: vi.fn(), activate: vi.fn()
 }));
 vi.mock('../src/lib/luigi', async (original) => ({
   ...await original<typeof import('../src/lib/luigi')>(),
@@ -30,7 +30,7 @@ vi.mock('../src/lib/kcp', async (original) => ({
   subscribeRootKeys: (_client:unknown,_namespace:unknown,onEvent:()=>void) => { api.rootEvent=onEvent; return api.stop; },
   createAWSRootKey: api.createRoot,
   deleteRootKey: api.removeRoot, subscribeDataEncryptionKeys: () => api.stop,
-  setDomainKeyLifecycle: api.setDomainLifecycle,
+  setDomainKeyLifecycle: api.setDomainLifecycle, activateDomainKey: api.activate,
   deleteDomainKey: api.remove, linkDomainKeyRoot: api.linkRoot, unlinkDomainKeyRoot: api.unlinkRoot, createDomainKey: api.createDomain, createServiceKey: api.createService, createDataEncryptionKey: api.createData
 }));
 vi.mock('@ui5/webcomponents-base/dist/asset-registries/Icons.js', () => ({ registerIcon: () => {} }));
@@ -610,42 +610,81 @@ it('explains why Parent Root Key is disabled when creating a Domain Key, and not
   render(<App/>); change(context('a'));
   await screen.findByText('dk',{selector:'.key-name'});
   const create=openCreateDomainKey();
-  expect(within(create).getByText('Link a root key later with Edit. Linking it activates the Domain Key.')).toBeTruthy();
+  expect(within(create).getByText('Link a root key later with Edit, then activate the Domain Key.')).toBeTruthy();
   fireEvent.click(within(create).getByText('Cancel',{selector:'button'}));
   fireEvent.click(screen.getByLabelText('Edit Domain Key'));
   expect(within(screen.getByRole('dialog')).queryByText(/Link a root key later with Edit/)).toBeNull();
 });
 
-it('tells in Edit that linking activates a Domain Key that is not active yet, and not for an active one', async () => {
+it('tells in Edit to activate a Domain Key after linking it, and not for an active one', async () => {
   const pending={...key('team-a','pending'),status:{cryptoState:{lifecycleState:'PreActive'}}};
   api.roots.mockResolvedValue([activeRoot]);
   api.all.mockResolvedValue(snapshot([pending]));
   render(<App/>); change(context('a'));
   await screen.findByText('pending',{selector:'.key-name'});
   fireEvent.click(screen.getByLabelText('Edit Domain Key'));
-  expect(within(screen.getByRole('dialog')).getByText('Linking a root key activates this Domain Key, then the keys below it.')).toBeTruthy();
+  expect(within(screen.getByRole('dialog'))
+    .getByText('After linking a root key, activate this Domain Key. The keys below it follow.')).toBeTruthy();
   cleanup();
   api.all.mockResolvedValue(snapshot([key('team-a','active')]));
   render(<App/>); change(context('a'));
   await screen.findByText('active',{selector:'.key-name'});
   fireEvent.click(screen.getByLabelText('Edit Domain Key'));
-  expect(within(screen.getByRole('dialog')).queryByText(/activates this Domain Key/)).toBeNull();
+  expect(within(screen.getByRole('dialog')).queryByText(/activate this Domain Key/)).toBeNull();
 });
 
-it('says on the card whether a Domain Key still needs a link or is being activated', async () => {
-  const unconfigured={status:'False',reason:'Unconfigured',type:'Ready'};
-  const unlinked={...key('team-a','unlinked'),status:{cryptoState:{lifecycleState:'PreActive'},conditions:[unconfigured]}};
-  const linked={...key('team-a','linked'),spec:{...key('team-a').spec,primaryRootKeyRef:{apiGroup:'operations.openkcm.io',kind:'AWSRootKey',namespace:'default',name:'aws'}},
-    status:{cryptoState:{lifecycleState:'PreActive'},conditions:[unconfigured]}};
-  const activating={...linked,metadata:{...linked.metadata,name:'activating'},
-    status:{cryptoState:{lifecycleState:'PreActive'},conditions:[{status:'False',reason:'Activating',type:'Ready'}]}};
+const pendingDomainKey = (name:string,reason:string,linked:boolean,activate=false) => ({...key('team-a',name),
+  spec:{...key('team-a').spec,activate,...(linked?{
+    primaryRootKeyRef:{apiGroup:'operations.openkcm.io',kind:'AWSRootKey',namespace:'default',name:'aws'}
+  }:{})},
+  status:{cryptoState:{lifecycleState:'PreActive'},conditions:[{status:'False',reason,type:'Ready'},
+    ...(linked?[{status:'True',reason:'Linked',type:'RootKeyLinked'}]:[])]}});
+const domainKeyCard = async (name:string) =>
+  within((await screen.findByText(name,{selector:'.key-name'})).closest('.key-card-content') as HTMLElement);
+
+it('activates a linked Domain Key after confirming, and shows a running activation in the same place', async () => {
   api.roots.mockResolvedValue([activeRoot]);
-  api.all.mockResolvedValue(snapshot([unlinked,linked,activating]));
+  api.all.mockResolvedValue(snapshot([
+    pendingDomainKey('unlinked','Unconfigured',false),
+    pendingDomainKey('awaiting','AwaitingActivation',true),
+    pendingDomainKey('activating','Activating',true,true)
+  ]));
   render(<App/>); change(context('a'));
-  await screen.findByText('activating',{selector:'.key-name'});
-  expect(screen.getByText('This Domain Key is not linked to a Root Key yet. Link one with Edit to activate it.')).toBeTruthy();
-  expect(screen.getAllByText('This Domain Key is linked to its Root Key and is being activated. This usually takes a few moments.')).toHaveLength(2);
-  expect(screen.queryByText(/Something went wrong|contact your administrator/)).toBeNull();
+  const unlinked=await domainKeyCard('unlinked');
+  const awaiting=await domainKeyCard('awaiting');
+  const activating=await domainKeyCard('activating');
+  expect(unlinked.getByText(
+    'This Domain Key is not linked to a Root Key yet. Link one with Edit, then activate it.')).toBeTruthy();
+  expect((unlinked.getByText('Activate',{selector:'button'}) as HTMLButtonElement).disabled).toBe(true);
+  expect(awaiting.getByText(
+    'Ready to activate. Activating this Domain Key also activates the keys below it.')).toBeTruthy();
+  expect(activating.getByText('This Domain Key is being activated. This usually takes a few moments.')).toBeTruthy();
+  expect((activating.getByText('Activating…',{selector:'button'}) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(awaiting.getByText('Activate',{selector:'button'}));
+  const dialog=within(screen.getByRole('dialog'));
+  expect(dialog.getByText('Keys added under it later are activated when they are created.')).toBeTruthy();
+  expect(api.activate).not.toHaveBeenCalled();
+  fireEvent.click(dialog.getByText('Activate',{selector:'button'}));
+  await waitFor(()=>expect(api.activate).toHaveBeenCalledWith(expect.anything(),'team-a','awaiting'));
+});
+
+it('closes the Activate dialog when the account changes', async () => {
+  api.all.mockResolvedValue(snapshot([pendingDomainKey('orders','AwaitingActivation',true)]));
+  render(<App/>); change(context('a'));
+  fireEvent.click((await domainKeyCard('orders')).getByText('Activate',{selector:'button'}));
+  expect(screen.getByRole('dialog')).toBeTruthy();
+  change(context('b'));
+  await domainKeyCard('orders');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(api.activate).not.toHaveBeenCalled();
+});
+
+it('keeps an activation running after a reload, whatever the controller reports meanwhile', async () => {
+  api.all.mockResolvedValue(snapshot([pendingDomainKey('orders','RootKeyProcessingFailed',true,true)]));
+  render(<App/>); change(context('a'));
+  const orders=await domainKeyCard('orders');
+  expect((orders.getByText('Activating…',{selector:'button'}) as HTMLButtonElement).disabled).toBe(true);
+  expect(orders.queryByText('Activate',{selector:'button'})).toBeNull();
 });
 
 it.each([

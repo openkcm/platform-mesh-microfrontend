@@ -249,7 +249,7 @@ describe('mintableDomainKeys', () => {
     expect(offered.map((dk) => dk.metadata.name)).toEqual(['orders-db']);
   });
 
-  it('skips DomainKeys that are not Active and offers System DomainKeys', () => {
+  it('offers DomainKeys that are not active yet, skips deactivated ones and offers System DomainKeys', () => {
     // given
     const pending = domainKey('team-a', 'Namespace', '2026-09-01T00:00:00Z', 'PreActive');
     const deactivated = domainKey('orders-db', 'Instance', '2026-09-02T00:00:00Z', 'Deactivated');
@@ -259,7 +259,7 @@ describe('mintableDomainKeys', () => {
     const offered = mintableDomainKeys([pending, deactivated, system], []);
 
     // then
-    expect(offered).toEqual([system]);
+    expect(offered).toEqual([pending, system]);
   });
 
   it('skips a DomainKey that is being deleted', () => {

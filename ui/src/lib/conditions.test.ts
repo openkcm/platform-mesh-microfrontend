@@ -62,13 +62,13 @@ describe('readyProblem', () => {
     });
   });
 
-  it('shows a waiting state as a notice without a retry hint', () => {
+  it('shows a waiting state as information without a retry hint', () => {
     // when
     const problem = readyProblem(ready('DomainKeyNotActive'), { kind: 'Service Key' });
 
     // then
     expect(problem).toEqual({
-      design: 'Critical',
+      design: 'Information',
       text: 'Waiting for the Domain Key it uses to become active. ' +
         'This Service Key is activated automatically after that.'
     });
@@ -80,13 +80,13 @@ describe('readyProblem', () => {
 
     // then
     expect(problem).toEqual({
-      design: 'Critical',
+      design: 'Information',
       text: 'Waiting for the Service Key it uses to become active. ' +
         'This Data Key is activated automatically after that.'
     });
   });
 
-  it('tells whether an unconfigured key still needs a link or is being activated', () => {
+  it('tells whether an unconfigured key still needs a link or is being linked', () => {
     // when
     const unlinked = readyProblem(ready('Unconfigured'), { ...domainKey, linked: false });
     const linked = readyProblem(ready('Unconfigured'), { ...domainKey, linked: true });
@@ -95,24 +95,24 @@ describe('readyProblem', () => {
     // then
     expect(unlinked).toEqual({
       design: 'Critical',
-      text: 'This Domain Key is not linked to a Root Key yet. Link one with Edit to activate it.'
+      text: 'This Domain Key is not linked to a Root Key yet. Link one with Edit, then activate it.'
     });
     expect(linked).toEqual({
       design: 'Critical',
-      text: 'This Domain Key is linked to its Root Key and is being activated. This usually takes a few moments.'
+      text: 'This Domain Key is being linked to its Root Key. This usually takes a few moments.'
     });
     expect(unknown?.text).toBe('This Domain Key is not connected to a key provider yet.');
   });
 
-  it('shows the activation after a link as a notice, not as an error', () => {
+  it('shows a running activation as information, not as a warning', () => {
     // when
     const problems = ['AwaitingRootKeyActivation', 'Activating'].map((reason) => readyProblem(ready(reason), domainKey));
 
     // then
     for (const problem of problems) {
       expect(problem).toEqual({
-        design: 'Critical',
-        text: 'This Domain Key is linked to its Root Key and is being activated. This usually takes a few moments.'
+        design: 'Information',
+        text: 'This Domain Key is being activated. This usually takes a few moments.'
       });
     }
   });
@@ -120,13 +120,13 @@ describe('readyProblem', () => {
   it('has its own wording for every reason the controller sets on a key that is not ready', () => {
     // given
     const reasons = [
-      'Processing', 'AwaitingTenant', 'Unconfigured', 'AwaitingRootKeyActivation', 'Activating', 'Suspended',
+      'Processing', 'AwaitingTenant', 'Unconfigured', 'AwaitingActivation', 'AwaitingRootKeyActivation', 'Activating',
+      'Suspended',
       'DomainKeyNotActive', 'DomainKeyNotFound', 'DomainKeyInUse', 'DomainKeyNamespaceNotAllowed',
       'DomainKeyNotShared', 'DomainKeyLimitExceeded', 'ServiceKeyNotActive', 'ServiceKeyNotFound',
       'RootKeyResolutionFailed', 'CredentialsPending', 'CredentialsInvalid', 'CredentialsForbidden',
       'ProviderUnsupported', 'LinkFailed', 'TenantResolutionFailed', 'KeyCreateFailed', 'DEKCreateFailed',
-      'DomainKeyCreateFailed', 'ServiceKeyCreateFailed', 'KeyProcessingFailed', 'RootKeyProcessingFailed',
-      'LifecycleTransitionFailed', 'DeleteFailed'
+      'KeyProcessingFailed', 'RootKeyProcessingFailed', 'LifecycleTransitionFailed', 'DeleteFailed'
     ];
 
     // when

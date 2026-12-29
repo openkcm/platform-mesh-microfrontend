@@ -3,7 +3,7 @@ import type { Condition } from '../types';
 // The controller's message can carry backend details (addresses, ARNs, RPC errors), so only the reason is worded.
 export type ReadyCondition = Pick<Condition, 'status' | 'reason'>;
 
-export type ProblemDesign = 'Critical' | 'Negative';
+export type ProblemDesign = 'Critical' | 'Negative' | 'Information';
 
 export interface Problem {
   design: ProblemDesign;
@@ -23,18 +23,19 @@ type Wording = { design: ProblemDesign; text: (context: ProblemContext) => strin
 
 const notice = (text: Wording['text']): Wording => ({ design: 'Critical', text });
 const failure = (text: Wording['text']): Wording => ({ design: 'Negative', text });
+const info = (text: Wording['text']): Wording => ({ design: 'Information', text });
 
 const created = ({ kind }: ProblemContext) =>
   `This ${kind} could not be created because the key service did not accept the request. ${RETRY}`;
 
 const activating = ({ kind }: ProblemContext) =>
-  `This ${kind} is linked to its Root Key and is being activated. This usually takes a few moments.`;
+  `This ${kind} is being activated. This usually takes a few moments.`;
 
 const unconfigured = (context: ProblemContext) => {
   if (context.linked === undefined) return `This ${context.kind} is not connected to a key provider yet.`;
   return context.linked
-    ? activating(context)
-    : `This ${context.kind} is not linked to a Root Key yet. Link one with Edit to activate it.`;
+    ? `This ${context.kind} is being linked to its Root Key. This usually takes a few moments.`
+    : `This ${context.kind} is not linked to a Root Key yet. Link one with Edit, then activate it.`;
 };
 
 const waitingFor = (parent: string) => ({ kind }: ProblemContext) =>
@@ -45,15 +46,17 @@ const WORDING: Record<string, Wording> = {
   AwaitingTenant: notice(() =>
     'Your account is still being registered. This key is created as soon as that is done.'),
   Unconfigured: notice(unconfigured),
-  AwaitingRootKeyActivation: notice(activating),
-  Activating: notice(activating),
+  AwaitingActivation: info(({ kind }) =>
+    `Ready to activate. Activating this ${kind} also activates the keys below it.`),
+  AwaitingRootKeyActivation: info(activating),
+  Activating: info(activating),
   Suspended: notice(({ kind, inactiveParent }) =>
     inactiveParent
       ? `This ${kind} is suspended because the ${inactiveParent} it depends on is not active.`
       : `This ${kind} is suspended and cannot be used.`),
 
-  DomainKeyNotActive: notice(waitingFor('Domain Key')),
-  ServiceKeyNotActive: notice(waitingFor('Service Key')),
+  DomainKeyNotActive: info(waitingFor('Domain Key')),
+  ServiceKeyNotActive: info(waitingFor('Service Key')),
   ServiceKeyNotFound: notice(() => 'The Service Key it uses could not be found. It may have been deleted.'),
   DomainKeyNotFound: notice(() => 'The Domain Key it uses could not be found. It may have been deleted.'),
   DomainKeyInUse: notice(() => 'The Domain Key it uses is already taken by another Service Key.'),
@@ -87,8 +90,6 @@ const WORDING: Record<string, Wording> = {
   RootKeyCreateFailed: failure(created),
   KeyCreateFailed: failure(created),
   DEKCreateFailed: failure(created),
-  DomainKeyCreateFailed: failure(() => `The Domain Key this Service Key needs could not be created. ${RETRY}`),
-  ServiceKeyCreateFailed: failure(() => `The Service Key this Data Key needs could not be created. ${RETRY}`),
   KeyProcessingFailed: failure(({ kind }) => `The key service could not finish setting up this ${kind}. ${RETRY}`),
   RootKeyProcessingFailed: failure(({ kind }) =>
     `The key service could not set up the Root Key of this ${kind}. ${RETRY}`),
