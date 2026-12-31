@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.21.0 (2026-12-31)
+
+## What's Changed
+* feat: activate domain keys with a button by @ykld-work in https://github.com/openkcm/platform-mesh-microfrontend/pull/53
+
+
+**Full Changelog**: https://github.com/openkcm/platform-mesh-microfrontend/compare/v0.20.0...v0.21.0
+
 ## 0.20.0 (2026-12-18)
 
 ## What's Changed
