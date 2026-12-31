@@ -155,11 +155,11 @@ const KEY_METADATA = 'metadata { name namespace creationTimestamp deletionTimest
 
 /* ---------------------------- DomainKey (L2) -------------------------------- */
 
-const domainKeyItems = (withScope: boolean) => `
+const domainKeyItems = (newerFields: string[]) => `
           items {
             ${KEY_METADATA}
             spec {
-              ${withScope ? 'scope ' : ''}tenantNameRef
+              ${newerFields.join(' ')} tenantNameRef
               primaryRootKeyRef { apiGroup kind namespace name }
               fallbackRootKeyRefs { apiGroup kind namespace name }
               lifecycle
@@ -172,11 +172,11 @@ const domainKeyItems = (withScope: boolean) => `
             }
           }`;
 
-const domainKeyQuery = (withScope: boolean) => `
+const domainKeyQuery = (newerFields: string[]) => `
   query DomainKeys($ns: String!) {
     operations_openkcm_io {
       v1alpha1 {
-        DomainKeys(namespace: $ns) {${domainKeyItems(withScope)}
+        DomainKeys(namespace: $ns) {${domainKeyItems(newerFields)}
         }
       }
     }
@@ -194,8 +194,8 @@ export const listDomainKeys = async (
   namespace: string
 ): Promise<ResourceListSnapshot<DomainKey>> => {
   if (fixturesEnabled()) return { items: fixtureDomainKeys(), resourceVersion: null };
-  const data = await fetchDomainKeys(opts, (withScope) => ({
-    query: domainKeyQuery(withScope),
+  const data = await fetchDomainKeys(opts, (newerFields) => ({
+    query: domainKeyQuery(newerFields),
     variables: { ns: namespace }
   }));
   return {
@@ -204,24 +204,26 @@ export const listDomainKeys = async (
   };
 };
 
-// A gateway still serving the schema from before DomainKey.spec.scope rejects the field.
+// A gateway still serving an older DomainKey schema rejects the spec fields added since.
 const fetchDomainKeys = async (
   opts: KcpClientOptions,
-  request: (withScope: boolean) => { query: string; variables?: Record<string, unknown> }
+  request: (newerFields: string[]) => { query: string; variables?: Record<string, unknown> },
+  newerFields = ['activate', 'scope']
 ): Promise<DomainKeyListResponse> => {
   try {
-    return await graphqlFetch<DomainKeyListResponse>(opts, request(true));
+    return await graphqlFetch<DomainKeyListResponse>(opts, request(newerFields));
   } catch (err) {
-    if (!(err instanceof Error) || !/Cannot query field "scope"/.test(err.message)) throw err;
-    return graphqlFetch<DomainKeyListResponse>(opts, request(false));
+    const known = newerFields.filter((field) => !(err as Error).message.includes(`Cannot query field "${field}"`));
+    if (known.length === newerFields.length) throw err;
+    return fetchDomainKeys(opts, request, known);
   }
 };
 
-const allDomainKeysQuery = (withScope: boolean) => `
+const allDomainKeysQuery = (newerFields: string[]) => `
   query AllDomainKeys {
     operations_openkcm_io {
       v1alpha1 {
-        DomainKeys {${domainKeyItems(withScope)}
+        DomainKeys {${domainKeyItems(newerFields)}
         }
       }
     }
@@ -232,7 +234,7 @@ export const listAllDomainKeys = async (
   opts: KcpClientOptions
 ): Promise<ResourceListSnapshot<DomainKey>> => {
   if (fixturesEnabled()) return { items: fixtureDomainKeys(), resourceVersion: null };
-  const data = await fetchDomainKeys(opts, (withScope) => ({ query: allDomainKeysQuery(withScope) }));
+  const data = await fetchDomainKeys(opts, (newerFields) => ({ query: allDomainKeysQuery(newerFields) }));
   return {
     items: data.operations_openkcm_io?.v1alpha1?.DomainKeys?.items ?? [],
     resourceVersion: null
@@ -927,6 +929,9 @@ export const linkDomainKeyRoot = (opts: KcpClientOptions, input: DomainKeyRootIn
   sendSpecPatch(opts, UPDATE_DOMAINKEY_MUTATION, input.namespace, input.name, {
     primaryRootKeyRef: typedRootKeyRef(input.rootKey)
   });
+
+export const activateDomainKey = (opts: KcpClientOptions, namespace: string, name: string) =>
+  sendSpecPatch(opts, UPDATE_DOMAINKEY_MUTATION, namespace, name, { activate: true });
 
 // The gateway drops null input fields before its merge patch, so an empty name is what clears the link.
 export const unlinkDomainKeyRoot = (opts: KcpClientOptions, input: DomainKeyRootInput) =>

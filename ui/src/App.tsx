@@ -78,6 +78,7 @@ import {
   listServiceKeys,
   listTenants,
   setDataEncryptionKeyLifecycle,
+  activateDomainKey,
   setDomainKeyLifecycle,
   setServiceKeyLifecycle,
   subscribeDataEncryptionKeys,
@@ -90,6 +91,7 @@ import {
   type KcpClientOptions
 } from './lib/kcp';
 import {
+  activationStage,
   domainKeyScope,
   isRootKeyLinked,
   linkedRootKeyRef,
@@ -208,7 +210,7 @@ const TierBadge = ({ tier }: { tier: Tier }) => (
   </span>
 );
 
-type BusyActionKind = 'delete' | 'lifecycle' | null;
+type BusyActionKind = 'delete' | 'lifecycle' | 'activate' | null;
 
 type DeleteTarget =
   | { kind: 'RootKey'; rootKey: RootKey }
@@ -708,7 +710,7 @@ const ServiceKeyCard = ({
             icon="sys-add"
             disabled={!canAddDek}
             onClick={onAddDek}
-            tooltip={canAddDek ? undefined : 'Service Key must be Active'}
+            tooltip={canAddDek ? undefined : 'Service Key cannot take new Data Keys'}
           >
             Add Data Key
           </Button>
@@ -904,6 +906,7 @@ const DomainKeyCard = ({
   accountNamespace,
   busyAction,
   onEditDk,
+  onActivateDk,
   onLifecycleToggleDk,
   onDeleteDk,
   onDetailsDk,
@@ -916,6 +919,7 @@ const DomainKeyCard = ({
   accountNamespace: string;
   busyAction: BusyActionKind;
   onEditDk: () => void;
+  onActivateDk: () => void;
   onLifecycleToggleDk: () => void;
   onDeleteDk: () => void;
   onDetailsDk: () => void;
@@ -926,6 +930,9 @@ const DomainKeyCard = ({
   const { explained, explain, close } = useLockedExplanation();
   const primary = linkedRootKeyRef(domainKey);
   const primaryRk = findLinkedRootKey(domainKey, rootKeys, namespace, accountNamespace);
+  const linked = isRootKeyLinked(domainKey);
+  const activation = activationStage(domainKey);
+  const activating = activation === 'running' || busyAction === 'activate';
 
   return (
     <KeyCard
@@ -938,13 +945,33 @@ const DomainKeyCard = ({
       note={readOnly ? SYSTEM_KEY_HINT : undefined}
       actions={
         <>
-          <LifecycleToggle
-            lifecycle={lifecycle}
-            busyAction={busyAction}
-            lockedReason={readOnly ? SYSTEM_KEY_HINT : undefined}
-            onLocked={explain((lifecycleActionLabel(lifecycle) ?? 'change').toLowerCase())}
-            onToggle={onLifecycleToggleDk}
-          />
+          {activation ? (
+            <Button
+              design={activating || readOnly || !linked ? 'Default' : 'Emphasized'}
+              className={readOnly ? 'locked-action' : undefined}
+              disabled={activating || locked || (!readOnly && !linked)}
+              onClick={readOnly ? explain('activate') : onActivateDk}
+              tooltip={
+                readOnly
+                  ? SYSTEM_KEY_HINT
+                  : activating
+                    ? 'Activating this Domain Key, then the keys below it.'
+                    : linked
+                      ? 'Activate this Domain Key and the keys below it.'
+                      : 'Link a Root Key with Edit first.'
+              }
+            >
+              {activating ? 'Activating…' : 'Activate'}
+            </Button>
+          ) : (
+            <LifecycleToggle
+              lifecycle={lifecycle}
+              busyAction={busyAction}
+              lockedReason={readOnly ? SYSTEM_KEY_HINT : undefined}
+              onLocked={explain((lifecycleActionLabel(lifecycle) ?? 'change').toLowerCase())}
+              onToggle={onLifecycleToggleDk}
+            />
+          )}
           <Button
             design="Transparent"
             icon="edit"
@@ -1290,6 +1317,7 @@ const App = () => {
   } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<DeleteTarget | null>(null);
   const [confirmSuspend, setConfirmSuspend] = useState<LifecycleTarget | null>(null);
+  const [confirmActivate, setConfirmActivate] = useState<{ name: string; namespace: string } | null>(null);
 
   const [skOpen, setSkOpen] = useState(false);
   const [skBusy, setSkBusy] = useState(false);
@@ -1359,6 +1387,7 @@ const App = () => {
     setServiceKeyResourceVersion(null);
     setConfirmDelete(null);
     setConfirmSuspend(null);
+    setConfirmActivate(null);
     setPendingAction(null);
     setRkOpen(false); setDkOpen(false); setSkOpen(false); setDekOpen(false);
     setRkBusy(false); setDkBusy(false); setSkBusy(false); setDekBusy(false);
@@ -1508,7 +1537,7 @@ const App = () => {
       return;
     }
     if (!skDomainKey?.metadata.namespace || !RFC_1123.test(skTargetNamespace)) {
-      setError('Pick an Active Domain Key that can take a new Service Key, and a valid namespace.');
+      setError('Pick a Domain Key that can take a new Service Key, and a valid namespace.');
       return;
     }
     setSkBusy(true);
@@ -1737,6 +1766,25 @@ const App = () => {
     return null;
   }, [confirmDelete, dataEncryptionKeys, rootKeyDependents, serviceKeys]);
 
+  const activationImpact = useMemo(() => {
+    if (!confirmActivate) return '';
+    const sks = serviceKeys.filter(
+      (sk) => sk.spec.domainKeyRef === confirmActivate.name && parentNamespace(sk) === confirmActivate.namespace
+    );
+    const deks = dataEncryptionKeys.filter((dek) =>
+      sks.some((sk) =>
+        sk.metadata.name === dek.spec.serviceKeyRef && sk.metadata.namespace === dek.metadata.namespace));
+    const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+    const parts = [
+      ...(sks.length ? [counted(sks.length, 'Service Key', 'Service Keys')] : []),
+      ...(deks.length ? [counted(deks.length, 'Data Key', 'Data Keys')] : [])
+    ];
+    const later = 'Keys added under it later are activated when they are created.';
+    if (parts.length === 0) return later;
+    const verb = sks.length + deks.length === 1 ? 'is' : 'are';
+    return `Its ${parts.join(' and ')} ${verb} activated right after it. ${later}`;
+  }, [confirmActivate, dataEncryptionKeys, serviceKeys]);
+
   const handleConfirmDelete = async () => {
     if (!confirmDelete) return;
     if (confirmDelete.kind === 'RootKey' && !canDeleteRoot(confirmDelete.rootKey)) return;
@@ -1829,6 +1877,25 @@ const App = () => {
       if (accountClient.signal?.aborted) return;
     } else if (next === 'Suspend') {
       setConfirmSuspend(target);
+    }
+  };
+
+  const handleConfirmActivate = async () => {
+    if (!confirmActivate) return;
+    const { name, namespace } = confirmActivate;
+    setConfirmActivate(null);
+    setPendingAction({ target: 'DomainKey', name, namespace, kind: 'activate' });
+    try {
+      await activateDomainKey(accountClient, namespace, name);
+      if (accountClient.signal?.aborted) return;
+      setSuccess(`Activating Domain Key "${name}". The keys below it follow.`);
+      await reload();
+    } catch (err) {
+      if (accountClient.signal?.aborted) return;
+      setError(`Activate failed: ${(err as Error).message}`);
+    } finally {
+      if (accountClient.signal?.aborted) return;
+      setPendingAction(null);
     }
   };
 
@@ -1985,6 +2052,7 @@ const App = () => {
         accountNamespace={accountNamespace}
         busyAction={busyActionFor('DomainKey', dk.metadata.name, namespace)}
         onEditDk={() => openDkEditDialog(dk)}
+        onActivateDk={() => setConfirmActivate({ name: dk.metadata.name, namespace })}
         onLifecycleToggleDk={() =>
           handleLifecycleToggle(
             { kind: 'DomainKey', name: dk.metadata.name, namespace },
@@ -2131,7 +2199,7 @@ const App = () => {
               <Collapse open={!collapsedSections.L3} offset="var(--page-gap)">
                 {serviceKeys.length === 0 ? (
                   <MessageStrip design={canCreateSk ? 'Information' : 'Critical'} hideCloseButton>
-                    {canCreateSk ? 'No Service Keys yet.' : 'Waiting for an Active Domain Key.'}
+                    {canCreateSk ? 'No Service Keys yet.' : 'Waiting for a Domain Key.'}
                   </MessageStrip>
                 ) : (
                   <FlexBox direction={FlexBoxDirection.Column} style={{ gap: '0.75rem' }}>
@@ -2159,7 +2227,7 @@ const App = () => {
                           )
                         }
                         busyDekActionFor={(name) => busyActionFor('DEK', name)}
-                        canAddDek={keyLifecycle(sk) === 'Active'}
+                        canAddDek={['PreActive', 'Active'].includes(keyLifecycle(sk))}
                       />
                     ))}
                   </FlexBox>
@@ -2302,12 +2370,12 @@ const App = () => {
             </Select>
             {!dkEditing && (
               <span style={{ fontSize: '0.7rem', color: 'var(--sapContent_LabelColor)' }}>
-                Link a root key later with Edit. Linking it activates the Domain Key.
+                Link a root key later with Edit, then activate the Domain Key.
               </span>
             )}
             {dkEditing && keyLifecycle(dkEditing) === 'PreActive' && (
               <span style={{ fontSize: '0.7rem', color: 'var(--sapContent_LabelColor)' }}>
-                Linking a root key activates this Domain Key, then the keys below it.
+                After linking a root key, activate this Domain Key. The keys below it follow.
               </span>
             )}
             {dkRootKeyLocked && (
@@ -2366,7 +2434,7 @@ const App = () => {
           <FlexBox direction={FlexBoxDirection.Column} style={{ gap: 2 }}>
             <Label required>Parent Domain Key</Label>
             {mintable.length === 0 ? (
-              <Input value="No Active Domain Key" readonly />
+              <Input value="No Domain Key available" readonly />
             ) : (
               <Select onChange={(e) => setSkDomainKeyName(selectedValue(e))}>
                 {!skDomainKey && (
@@ -2488,6 +2556,44 @@ const App = () => {
             </strong>
             ?
           </div>
+        </FlexBox>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(confirmActivate)}
+        headerText="Activate Domain Key"
+        onClose={() => setConfirmActivate(null)}
+        footer={
+          <Bar
+            design="Footer"
+            endContent={
+              <>
+                <Button design="Transparent" onClick={() => setConfirmActivate(null)}>
+                  Cancel
+                </Button>
+                <Button
+                  design="Emphasized"
+                  disabled={!confirmActivate || pendingAction?.kind === 'activate'}
+                  onClick={handleConfirmActivate}
+                >
+                  Activate
+                </Button>
+              </>
+            }
+          />
+        }
+      >
+        <FlexBox
+          direction={FlexBoxDirection.Column}
+          style={{ gap: '0.75rem', width: CONFIRM_DIALOG_WIDTH, padding: '0.5rem 0' }}
+        >
+          <MessageStrip design="Information" hideCloseButton>
+            Activation is permanent. You can suspend an active key later, but it cannot go back to PreActive.
+          </MessageStrip>
+          <div>
+            Activate <strong>{confirmActivate?.name ?? ''}</strong>?
+          </div>
+          <div style={{ color: 'var(--sapContent_LabelColor)' }}>{activationImpact}</div>
         </FlexBox>
       </Dialog>
 

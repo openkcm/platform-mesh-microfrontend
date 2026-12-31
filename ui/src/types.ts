@@ -65,6 +65,7 @@ export interface DomainKey {
     tenantNameRef: string;
     primaryRootKeyRef?: TypedReference;
     fallbackRootKeyRefs?: TypedReference[];
+    activate?: boolean;
     lifecycle?: string;
   };
   status?: { conditions?: Condition[]; operationId?: string; reconciliationStatus?: ReconciliationStatus; cryptoState?: CryptoState };
